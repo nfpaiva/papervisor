@@ -1,0 +1,59 @@
+# Example review protocol (see issue #31).
+#
+# Check it and see the exact query each source receives:
+#   papervisor protocol validate --protocol examples/protocol.example.yaml
+#   papervisor protocol queries  --protocol examples/protocol.example.yaml
+
+id: contact_center_ai          # letters, digits, '_', '.', '-'
+version: "1.0"                 # bump when the search strategy changes
+title: AI for real-time decisions in contact centers
+
+sources: [openalex, semantic_scholar, arxiv]
+year_from: 2015                # optional; either end may be left open
+year_to: 2025
+language: en                   # ISO 639-1; only OpenAlex can filter by it
+max_results_per_query: 500     # per query and source; default 1000
+
+# Blocks are named lists of synonyms. Terms in a block are OR-ed together.
+# Write phrases plainly: quoting and grouping are generated for each source.
+blocks:
+  setting:
+    - call center
+    - contact center
+    - customer service center
+  ai_methods:
+    - machine learning
+    - artificial intelligence
+    - reinforcement learning
+    - optimization
+  decisions:
+    - real-time decision
+    - routing
+    - workforce management
+    - scheduling
+
+# Each query ANDs its blocks together. rq tags link it to research questions.
+queries:
+  q1:
+    title: Real-time decision systems
+    blocks: [setting, ai_methods, decisions]
+    rq: [RQ1]
+  q2:
+    title: AI in contact centers, broad
+    blocks: [setting, ai_methods]
+    rq: [RQ1, RQ2]
+    max_results: 1000          # overrides max_results_per_query for this query
+
+# Hand-written queries are kept as "raw": one exact string per source.
+#  q3:
+#    raw:
+#      openalex: '"call center" AND forecasting'
+#      semantic_scholar: '"call center" + forecasting'
+#      arxiv: 'all:"call center" AND all:forecasting'
+
+# Known publications to snowball from (#34): a DOI or a title.
+seeds:
+  - 10.1007/978-3-030-04726-9_19
+  - https://doi.org/10.1145/2237827.2237832
+  - title: Adaptive call center workforce management with deep neural network and reinforcement learning
+    year: 2022

@@ -65,6 +65,20 @@ Follow these steps to get started with Papervisor:
 
 *Note: The initial project and CSV import steps are currently manual, but all subsequent workflow steps are managed through the Papervisor web interface.*
 
+### Review protocols (in progress, [#30](https://github.com/nfpaiva/papervisor/issues/30))
+
+A protocol file describes a review's search once, so the search can be rerun and audited: sources, year range, language, named blocks of synonyms, the queries that combine them, and seed papers for snowballing. Start from [examples/protocol.example.yaml](examples/protocol.example.yaml); the file can live anywhere.
+
+```bash
+# Check the file; every problem is reported with its location
+papervisor protocol validate --protocol path/to/protocol.yaml
+
+# Show the exact query each source receives (--source to filter, --json for the run.json form)
+papervisor protocol queries --protocol path/to/protocol.yaml
+```
+
+Terms in a block are OR-ed and the blocks of a query are AND-ed, written in each source's own syntax (OpenAlex, Semantic Scholar, arXiv, Publish or Perish). Constraints a source cannot apply, such as language on Semantic Scholar and arXiv, are listed as "not applied". Existing `search_queries.yaml` files are accepted too, with their query strings kept as-is. Running the searches comes next ([#32](https://github.com/nfpaiva/papervisor/issues/32)).
+
 ---
 
 > 💡 **Want to contribute?**
