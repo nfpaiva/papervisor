@@ -1,5 +1,6 @@
 """The search run: files written, run.json, failures, and the CLI."""
 
+import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -186,6 +187,29 @@ def test_source_selection(tmp_path: Path) -> None:
     run(tmp_path, connectors, sources=["arxiv"])
     assert connectors["openalex"].seen == []
     assert len(connectors["arxiv"].seen) == 2
+
+
+def test_run_json_hashes_the_protocol_as_searched(tmp_path: Path) -> None:
+    """Editing the protocol file during a run does not change the recorded hash."""
+    protocol_path = write_protocol(tmp_path)
+    original = hashlib.sha256(protocol_path.read_bytes()).hexdigest()
+
+    class EditingConnector(FakeConnector):
+        def search(self, query: SourceQuery, context: SearchContext) -> Iterator[Page]:
+            protocol_path.write_text("edited: true\n", encoding="utf-8")
+            yield from super().search(query, context)
+
+    connectors = {s: EditingConnector(s) for s in ("openalex", "arxiv")}
+    result = run_search(
+        load_protocol(protocol_path),
+        protocol_path,
+        tmp_path / "out",
+        lambda source: connectors[source],
+        env={},
+        now=NOW,
+    )
+    run_json = json.loads((result.run_dir / "run.json").read_text(encoding="utf-8"))
+    assert run_json["protocol"]["sha256"] == original
 
 
 def test_repeated_source_runs_once(tmp_path: Path) -> None:

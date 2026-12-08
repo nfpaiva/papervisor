@@ -83,6 +83,8 @@ def run_search(
     started = now or datetime.now(timezone.utc)
     if sources is not None:
         sources = list(dict.fromkeys(sources))  # --source a --source a runs a once
+    # Hash the protocol file now: it may be edited while a long run goes on.
+    metadata = run_metadata(protocol, protocol_path, sources)
     run_id, run_dir = _new_run_dir(Path(out_dir), started)
     queries = build_source_queries(protocol, sources)
     environment = dict(os.environ if env is None else env)
@@ -93,9 +95,7 @@ def run_search(
         )
         for query in queries
     ]
-    _write_run_json(
-        run_dir, run_id, started, protocol, protocol_path, sources, outcomes
-    )
+    _write_run_json(run_dir, run_id, started, metadata, outcomes)
     return RunResult(run_id=run_id, run_dir=run_dir, outcomes=outcomes)
 
 
@@ -188,13 +188,11 @@ def _write_run_json(
     run_dir: Path,
     run_id: str,
     started: datetime,
-    protocol: Protocol,
-    protocol_path: Path,
-    sources: Optional[Iterable[str]],
+    metadata: Dict[str, Any],
     outcomes: List[QueryOutcome],
 ) -> None:
     """Write run.json: protocol identity, exact queries, outcomes and counts."""
-    metadata = run_metadata(protocol, protocol_path, sources)
+    metadata = dict(metadata)
     metadata["queries"] = [outcome.to_dict() for outcome in outcomes]
     run = {
         "run_id": run_id,

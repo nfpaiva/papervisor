@@ -32,7 +32,8 @@ class PoliteClient:
     holds for the next ``get`` after the attempts ran out, and nothing waits
     when no request follows. A ``Retry-After`` longer than
     ``max_retry_after`` (a quota that resets hours later) ends the attempts
-    at once instead of stalling the run.
+    at once instead of stalling the run, and later calls fail without a
+    request until that time has passed.
     Error messages never contain API keys or contact details.
     ``sleep``, ``clock`` (monotonic) and ``wall_clock`` (Unix time, for
     HTTP-date ``Retry-After`` values) are injectable so tests never wait.
@@ -50,6 +51,7 @@ class PoliteClient:
     wall_clock: Callable[[], float] = time.time
     _last_request: Optional[float] = field(default=None, init=False, repr=False)
     _not_before: float = field(default=float("-inf"), init=False, repr=False)
+    _blocked_until: float = field(default=float("-inf"), init=False, repr=False)
 
     def get(
         self,
@@ -58,6 +60,7 @@ class PoliteClient:
         headers: Optional[Mapping[str, str]] = None,
     ) -> Any:
         """Return the successful response, or raise SearchError."""
+        self._check_not_blocked()
         merged = {"User-Agent": USER_AGENT, **(headers or {})}
         secrets = _secrets(params, merged)
         last_problem = ""
@@ -80,6 +83,15 @@ class PoliteClient:
             f"gave up after {self.max_retries + 1} attempts: {last_problem}"
         )
 
+    def _check_not_blocked(self) -> None:
+        """Fail at once while a long server-requested wait is still running."""
+        remaining = self._blocked_until - self.clock()
+        if remaining > 0:
+            raise SearchError(
+                f"not retried: the server asked to wait {remaining:.0f} s more "
+                "(usage limit reached?); try again later or set an API key"
+            )
+
     def _wait_for_slot(self) -> None:
         """Sleep until the next request is allowed, then claim the slot."""
         now = self.clock()
@@ -97,6 +109,7 @@ class PoliteClient:
         if requested is None:
             delay = min(self.backoff * 2**attempt, self.max_backoff)
         elif requested > self.max_retry_after:
+            self._blocked_until = self.clock() + requested
             raise SearchError(
                 f"server asked to wait {requested:.0f} s before retrying "
                 "(usage limit reached?); try again later or set an API key"

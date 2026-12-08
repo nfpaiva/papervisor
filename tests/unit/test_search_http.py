@@ -205,3 +205,18 @@ def test_secret_at_the_truncation_boundary_is_redacted() -> None:
     with pytest.raises(SearchError) as info:
         client.get("https://x", params={"api_key": key})
     assert "KEY9" not in str(info.value)
+
+
+def test_long_retry_after_blocks_later_calls_without_requests() -> None:
+    """After an exhausted quota, later calls fail without contacting the source."""
+    client, session, fake_time = make_client(
+        [FakeResponse(429, {"Retry-After": "3600"}), FakeResponse(200)],
+        min_interval=0,
+    )
+    with pytest.raises(SearchError, match="asked to wait 3600 s"):
+        client.get("https://x")
+    with pytest.raises(SearchError, match="not retried"):
+        client.get("https://x")
+    assert len(session.calls) == 1
+    fake_time.now += 3600
+    assert client.get("https://x").status_code == 200
