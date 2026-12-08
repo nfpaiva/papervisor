@@ -26,7 +26,7 @@ class PaperService:
             paper_idx = int(paper_id)
             if paper_idx >= len(papers_df):
                 return {"error": "Invalid paper ID."}
-            paper = papers_df.iloc[paper_idx].to_dict()
+            paper = {str(k): v for k, v in papers_df.iloc[paper_idx].items()}
             paper["paper_id"] = paper_idx
             return paper
         except Exception as e:

@@ -282,19 +282,25 @@ class DownloadService:
             # Update DataFrame columns directly (MyPy type-safe approach)
             if result["status"] == "success":
                 # Use .at for scalar assignment which is more type-safe
-                consolidated_df.at[row_idx, "auto_download_status"] = "Downloaded"  # type: ignore
-                consolidated_df.at[row_idx, "auto_download_message"] = ""  # type: ignore
-                consolidated_df.at[row_idx, "available_url"] = result.get("file_path", "")  # type: ignore
+                consolidated_df.at[row_idx, "auto_download_status"] = "Downloaded"
+                consolidated_df.at[row_idx, "auto_download_message"] = ""
+                consolidated_df.at[row_idx, "available_url"] = result.get(
+                    "file_path", ""
+                )
                 # Save the actual filename for serving
                 if result.get("file_path"):
-                    consolidated_df.at[row_idx, "downloaded_file"] = Path(result["file_path"]).name  # type: ignore
+                    consolidated_df.at[row_idx, "downloaded_file"] = Path(
+                        result["file_path"]
+                    ).name
                 else:
-                    consolidated_df.at[row_idx, "downloaded_file"] = ""  # type: ignore
+                    consolidated_df.at[row_idx, "downloaded_file"] = ""
             else:
-                consolidated_df.at[row_idx, "auto_download_status"] = "Failed"  # type: ignore
-                consolidated_df.at[row_idx, "auto_download_message"] = result.get("error", "")  # type: ignore
-                consolidated_df.at[row_idx, "available_url"] = ""  # type: ignore
-                consolidated_df.at[row_idx, "downloaded_file"] = ""  # type: ignore
+                consolidated_df.at[row_idx, "auto_download_status"] = "Failed"
+                consolidated_df.at[row_idx, "auto_download_message"] = result.get(
+                    "error", ""
+                )
+                consolidated_df.at[row_idx, "available_url"] = ""
+                consolidated_df.at[row_idx, "downloaded_file"] = ""
 
             # Save after each paper for live UI updates
             consolidated_path = project_path / "pdfs" / "consolidated_papers.csv"
