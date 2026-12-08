@@ -147,6 +147,25 @@ def test_arxiv_malformed_feed_is_a_search_error() -> None:
         list(ArxivConnector(client).search(source_query("arxiv"), context()))
 
 
+ARXIV_ERROR_FEED = b"""<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"
+      xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">
+  <opensearch:totalResults>1</opensearch:totalResults>
+  <entry>
+    <id>http://arxiv.org/api/errors#incorrect_id_format_for_1234.12345</id>
+    <title>Error</title>
+    <summary>incorrect id format for 1234.12345</summary>
+  </entry>
+</feed>"""
+
+
+def test_arxiv_error_entry_is_a_search_error() -> None:
+    """arXiv's error entry fails the query instead of becoming a record."""
+    client, _ = client_for([ARXIV_ERROR_FEED])
+    with pytest.raises(SearchError, match="incorrect id format for 1234.12345"):
+        list(ArxivConnector(client).search(source_query("arxiv"), context()))
+
+
 def test_openalex_with_key_uses_cursor_and_hides_key(monkeypatch: Any) -> None:
     """With a key, cursor paging is used; the key never reaches the run record."""
     bodies = openalex_pages()

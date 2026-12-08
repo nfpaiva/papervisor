@@ -67,7 +67,17 @@ def parse_feed(content: bytes) -> "tuple[List[Record], Optional[int]]":
         raise SearchError(f"arXiv returned malformed XML: {exc}") from exc
     total = to_int(root.findtext("opensearch:totalResults", namespaces=NS))
     entries = root.findall("atom:entry", NS)
+    for entry in entries:
+        _raise_if_error(entry)
     return [entry_to_record(entry) for entry in entries], total
+
+
+def _raise_if_error(entry: Any) -> None:
+    """Raise SearchError for arXiv's error entry (id under /api/errors)."""
+    entry_id = entry.findtext("atom:id", default="", namespaces=NS)
+    if "/api/errors" in entry_id:
+        summary = clean_text(entry.findtext("atom:summary", namespaces=NS))
+        raise SearchError(f"arXiv reported an error: {summary or entry_id}")
 
 
 def entry_to_record(entry: Any) -> Record:
