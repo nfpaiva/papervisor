@@ -27,6 +27,10 @@ def create_app(config_object: Any = None, papervisor: Any = None) -> Flask:
         "PAPERVISOR_SECRET_KEY",
         "papervisor_secret_key_change_in_production",  # nosec B105
     )
+    # Services read the data directory from config; take it from the injected
+    # Papervisor so the app and its services always use the same dataset.
+    if papervisor is not None and "DATA_DIR" not in app.config:
+        app.config["DATA_DIR"] = str(papervisor.data_dir)
     # Register modular blueprints/routes
     register_landing_routes(app, papervisor)
     register_review_routes(app, papervisor)

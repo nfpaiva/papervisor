@@ -1,6 +1,6 @@
 """Web server for Papervisor PDF download management."""
 
-from typing import Any
+from typing import Any, Optional
 
 # PapervisorWebServer now delegates all web logic to the modularized web app in src/papervisor/web/app.py
 # This file is retained for legacy compatibility or as a thin wrapper if needed.
@@ -9,9 +9,15 @@ from typing import Any
 class PapervisorWebServer:
     """Legacy wrapper for Papervisor web server. All web logic is now modularized under src/papervisor/web/."""
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        # Use the local create_app wrapper that handles data_dir argument
-        self.app = create_app(*args, **kwargs)
+    def __init__(
+        self, project_id: Optional[str] = None, data_dir: str = "data"
+    ) -> None:
+        """Build the Flask app for ``data_dir``.
+
+        ``project_id`` is accepted for compatibility with the CLI, which
+        passes it positionally; the app serves every project in the data dir.
+        """
+        self.app = create_app(project_id=project_id, data_dir=data_dir)
 
     def run(
         self, host: str = "127.0.0.1", port: int = 5000, debug: bool = False
