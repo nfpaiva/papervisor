@@ -2,7 +2,7 @@
 
 import re
 
-SLUG_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+SLUG_PATTERN = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
 SLUG_HINT = (
     "must start with a letter or digit and use only letters, digits, '_', '.', '-'"
 )

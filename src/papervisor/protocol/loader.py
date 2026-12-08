@@ -17,7 +17,7 @@ from .model import (
 )
 from .validation import SLUG_HINT, SLUG_PATTERN, ErrorCollector, ProtocolError
 
-LANGUAGE_PATTERN = re.compile(r"^[a-z]{2}$")
+LANGUAGE_PATTERN = re.compile(r"\A[a-z]{2}\Z")
 FORBIDDEN_TERM_CHARS = frozenset('"()')
 YEAR_MIN, YEAR_MAX = 1800, 2100
 
@@ -287,7 +287,7 @@ def _parse_composition(
         errors.add(where, "must be a mapping with 'blocks' or 'raw'")
         return Composition(id=str(query_id))
     _check_keys(spec, QUERY_KEYS, where, errors)
-    if ("blocks" in spec) == ("raw" in spec):
+    if (spec.get("blocks") is not None) == (spec.get("raw") is not None):
         errors.add(where, "needs exactly one of 'blocks' or 'raw'")
     return Composition(
         id=str(query_id),

@@ -41,11 +41,18 @@ def protocol_from_search_queries(
         if composition.id in queries:
             errors.add(f"{where}.id", f"duplicate query id {composition.id!r}")
         queries[composition.id] = composition
-    errors.raise_if_any(origin)
     info = data.get("project_info")
     info = info if isinstance(info, dict) else {}
+    protocol_id = _project_id(info, default_id)
+    if not SLUG_PATTERN.match(protocol_id):
+        errors.add(
+            "project_info.project_id",
+            f"is missing and the folder name {protocol_id!r} is not a valid id "
+            f"({SLUG_HINT}); add project_info.project_id to the file",
+        )
+    errors.raise_if_any(origin)
     return Protocol(
-        id=_project_id(info, default_id),
+        id=protocol_id,
         version=LEGACY_VERSION,
         title=_text(info.get("title")),
         sources=(GSCHOLAR_POP,),

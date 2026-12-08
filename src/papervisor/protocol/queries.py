@@ -35,7 +35,7 @@ from .model import (
 ARXIV_FIRST_YEAR = 1991
 ARXIV_LAST_YEAR = 2099
 _OPERATOR_WORDS = frozenset({"AND", "OR", "NOT", "ANDNOT"})
-_NEEDS_QUOTES = re.compile(r"[\s\-/:+|*]")
+_NEEDS_QUOTES = re.compile(r"[\s\-/:+|*~?]")
 
 
 @dataclass(frozen=True)

@@ -468,3 +468,49 @@ def test_cli_queries_unknown_source(
     )
     assert run_cli(monkeypatch, *args) == 1
     assert "not in protocol sources" in capsys.readouterr().err
+
+
+# --- regressions from review on #37 -----------------------------------------
+
+
+@pytest.mark.parametrize("value", ["review\n", "q1\n"])
+def test_ids_with_trailing_newline_are_rejected(value: str) -> None:
+    """``$`` would accept a trailing newline; ids end up in file paths."""
+    errors = errors_of(minimal(id=value))
+    assert any(e.startswith("id: must start with") for e in errors), errors
+    errors = errors_of(minimal(queries={value: {"blocks": ["setting"]}}))
+    assert any("must start with" in e for e in errors), errors
+
+
+def test_language_with_trailing_newline_is_rejected() -> None:
+    """A language code must be exactly two letters."""
+    assert parse_protocol(minimal(language="en\n")).language == "en"
+    errors = errors_of(minimal(language="eng"))
+    assert any(e.startswith("language:") for e in errors), errors
+
+
+@pytest.mark.parametrize("spec", [{"blocks": None}, {"raw": None}])
+def test_null_blocks_or_raw_count_as_absent(spec: dict[str, Any]) -> None:
+    """``blocks: null`` must not satisfy the blocks-or-raw requirement."""
+    errors = errors_of(minimal(queries={"q1": spec}))
+    assert "queries.q1: needs exactly one of 'blocks' or 'raw'" in errors
+
+
+@pytest.mark.parametrize("term", ["model~2", "optimi?ation"])
+def test_semantic_scholar_operators_are_quoted(term: str) -> None:
+    """``~`` is a Semantic Scholar operator; a literal term must be quoted."""
+    data = minimal(blocks={"b": [term]}, queries={"q1": {"blocks": ["b"]}})
+    assert queries_by_source(data)["semantic_scholar"].query == f'"{term}"'
+
+
+def test_legacy_folder_name_must_be_a_valid_id(tmp_path: Path) -> None:
+    """Without project_info, an unusable folder name is an error, not an id."""
+    folder = tmp_path / "My Review"
+    folder.mkdir()
+    path = folder / "search_queries.yaml"
+    path.write_text(yaml.safe_dump({"search_queries": [{"id": "q1", "query": "x"}]}))
+    with pytest.raises(ProtocolError) as info:
+        load_protocol(path)
+    assert any(
+        e.startswith("project_info.project_id: is missing") for e in info.value.errors
+    )
