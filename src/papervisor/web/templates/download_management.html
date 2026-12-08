@@ -32,7 +32,7 @@
                 </div>
                 <div class="col text-center">
                     <div class="kpi-label" style="font-size:1.1rem;">Manual Downloads</div>
-                    <div class="kpi-value kpi-number" style="font-size:2.2rem;font-weight:bold;">0</div>
+                    <div class="kpi-value kpi-number" style="font-size:2.2rem;font-weight:bold;">{{ manual_count }}</div>
                 </div>
                 <div class="col text-center">
                     <div class="kpi-label" style="font-size:1.1rem;">Pending</div>
@@ -112,7 +112,7 @@
                                     <td class="text-center">
                                         <small class="text-primary">
                                             {% if paper.source_queries %}
-                                                {{ paper.source_queries|join(' ') }}
+                                                {{ paper.source_queries }}
                                             {% else %}
                                                 -
                                             {% endif %}
@@ -177,15 +177,19 @@
 </div>
 {% endblock %}
 
-{% block scripts %}
+{% block extra_scripts %}
 <script>
-const projectId = "{{ project_id }}";
+const projectId = {{ project_id|tojson }};
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text == null ? '' : String(text);
+    return div.innerHTML;
+}
 function resetKpisToPending() {
     // Set all KPIs to pending/zero state
     const kpis = document.querySelectorAll('.kpi-number');
     if (kpis.length >= 5) {
         kpis[1].textContent = '0'; // Auto Downloaded
-        kpis[2].textContent = '0'; // Manual Downloads
         kpis[3].textContent = kpis[0].textContent; // Pending = Total Papers
         kpis[4].textContent = '0%'; // Success Rate
     }
@@ -199,6 +203,7 @@ function updateDownloadStatus() {
             if (kpis.length >= 5) {
                 kpis[0].textContent = data.total_papers;
                 kpis[1].textContent = data.downloaded_count;
+                kpis[2].textContent = data.manual_count;
                 kpis[3].textContent = data.total_papers - data.downloaded_count; // Pending = total - downloaded
                 kpis[4].textContent = data.total_papers > 0 ? Math.round(data.downloaded_count / data.total_papers * 100) + '%' : '0%';
             }
@@ -214,7 +219,7 @@ function updateDownloadStatus() {
                         } else if (paper.auto_download_status === 'Pending') {
                             autoDownloadCell.innerHTML = '<span class="badge badge-warning" style="color:#222;">Pending</span>';
                         } else if (paper.auto_download_status === 'Failed') {
-                            autoDownloadCell.innerHTML = '<span class="badge badge-danger">Failed</span><br><small class="text-muted" style="display:inline-block;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + paper.auto_download_message + '</small>';
+                            autoDownloadCell.innerHTML = '<span class="badge badge-danger">Failed</span><br><small class="text-muted" style="display:inline-block;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(paper.auto_download_message) + '</small>';
                         } else {
                             autoDownloadCell.innerHTML = '<span class="badge badge-secondary" style="color:#222;">-</span>';
                         }

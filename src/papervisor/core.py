@@ -467,14 +467,8 @@ class Papervisor:
         Returns:
             Dictionary with download statistics
         """
-        # Return basic statistics - the get_download_statistics method was removed
-        # during refactoring. Return a basic structure instead.
-        return {
-            "total_papers": 0,
-            "downloaded": 0,
-            "failed": 0,
-            "pending": 0,
-        }
+        downloader = self.get_pdf_downloader(project_id)
+        return downloader.get_download_statistics(query_id)
 
     def list_manual_download_candidates(
         self, project_id: str, query_id: Optional[str] = None

@@ -1,5 +1,6 @@
 """Test PDF downloader functionality."""
 
+import json
 from pathlib import Path
 import tempfile
 
@@ -64,7 +65,8 @@ def test_download_result_serialization() -> None:
 
     assert result_dict["paper_id"] == "123"
     assert result_dict["title"] == "Test Paper"
-    assert result_dict["status"] == DownloadStatus.SUCCESS
+    assert result_dict["status"] == "success"
+    json.dumps(result_dict)  # must be JSON serializable
     assert result_dict["file_path"] == "/test/path.pdf"
     assert result_dict["download_source"] == "test_source"
     assert result_dict["file_size"] == 1024

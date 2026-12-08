@@ -10,15 +10,51 @@ from flask import (
     url_for,
     flash,
 )
-from papervisor.web.services.download_service import DownloadService
-from typing import Any
+from papervisor.web.services.download_service import (
+    CONSOLIDATED_CSV,
+    DownloadService,
+    update_csv_row,
+)
+from pathlib import Path
+from typing import Any, Dict
 from flask import Flask
-import threading
+
+
+_STATUS_FIELDS = (
+    "auto_download_status",
+    "auto_download_message",
+    "available_url",
+    "downloaded_file",
+    "download_source",
+    "manual_dw_file_url",
+)
+
+
+def _status_fields(paper: Dict[str, Any]) -> Dict[str, Any]:
+    """Return the per-paper fields the download page's polling script reads."""
+    fields = {key: paper.get(key) or "" for key in _STATUS_FIELDS}
+    return {"paper_id": paper["paper_id"], **fields}
+
+
+def _flash_manual_record(
+    project_path: Path, paper_id: str, filename: str, verb: str
+) -> None:
+    """Record a manual PDF in the consolidated CSV (under its lock) and flash the outcome."""
+    row_idx = int(paper_id) if paper_id.isdigit() else None
+    csv_path = project_path / "pdfs" / CONSOLIDATED_CSV
+    fields = {"manual_dw_file_url": filename}
+    if update_csv_row(csv_path, paper_id, row_idx, fields):
+        flash(f"Manual PDF {verb} successfully.", "success")
+    else:
+        flash(f"Paper ID {paper_id} not found in CSV.", "error")
 
 
 def register_download_routes(app: Flask, papervisor: Any) -> None:
+    """Register the download management routes on ``app``."""
+
     @app.route("/project/<project_id>/downloads")
     def download_management(project_id: str) -> Any:
+        """Render the download management page."""
         try:
             download_service = DownloadService(
                 papervisor, current_app.config.get("DATA_DIR", "data")
@@ -45,98 +81,24 @@ def register_download_routes(app: Flask, papervisor: Any) -> None:
 
     @app.route("/project/<project_id>/download_all_pdfs", methods=["POST"])
     def download_all_pdfs(project_id: str) -> Any:
-        """Endpoint to trigger download of all PDFs for a project (background)."""
-        try:
-            download_service = DownloadService(
-                papervisor, current_app.config.get("DATA_DIR", "data")
-            )
-            current_project = papervisor.get_project(project_id)
-            if not current_project:
-                flash(f"Project '{project_id}' not found.", "error")
-                return redirect(url_for("download_management", project_id=project_id))
-            project_path = download_service.data_dir / current_project.project_path
-            consolidated_path = project_path / "pdfs" / "consolidated_papers.csv"
-            if not consolidated_path.exists():
-                flash(
-                    "No consolidated papers file found. Please run the download process first.",
-                    "error",
-                )
-                return redirect(url_for("download_management", project_id=project_id))
-            import pandas as pd
-
-            consolidated_df = pd.read_csv(consolidated_path)
-            # Reset all download statuses and sources to 'Pending' before starting
-            consolidated_df["auto_download_status"] = "Pending"
-            consolidated_df["auto_download_message"] = ""
-            consolidated_df["available_url"] = ""
-            consolidated_df["download_source"] = ""
-            consolidated_df["manual_dw_file_url"] = ""
-            consolidated_df.to_csv(consolidated_path, index=False)
-
-            # Run download in background thread
-            def run_download() -> None:
-                download_service.download_consolidated_pdfs(
-                    project_path, project_id, consolidated_df
-                )
-
-            threading.Thread(target=run_download, daemon=True).start()
-            flash("Download of all PDFs started in background.", "success")
-        except Exception as e:
-            flash(f"Error downloading PDFs: {str(e)}", "error")
-        return redirect(url_for("download_management", project_id=project_id))
+        """Start a background download of every paper that progresses."""
+        return _start_download(project_id, "all", "Download of")
 
     @app.route("/project/<project_id>/download_failed_pdfs", methods=["POST"])
     def download_failed_pdfs(project_id: str) -> Any:
-        """Endpoint to retry download of only failed PDFs for a project (background)."""
-        try:
-            download_service = DownloadService(
-                papervisor, current_app.config.get("DATA_DIR", "data")
-            )
-            current_project = papervisor.get_project(project_id)
-            if not current_project:
-                flash(f"Project '{project_id}' not found.", "error")
-                return redirect(url_for("download_management", project_id=project_id))
-            project_path = download_service.data_dir / current_project.project_path
-            consolidated_path = project_path / "pdfs" / "consolidated_papers.csv"
-            if not consolidated_path.exists():
-                flash(
-                    "No consolidated papers file found. Please run the download process first.",
-                    "error",
-                )
-                return redirect(url_for("download_management", project_id=project_id))
-            import pandas as pd
+        """Start a background retry of papers without a successful auto download."""
+        return _start_download(project_id, "failed", "Retry of")
 
-            consolidated_df = pd.read_csv(consolidated_path)
-            # Filter only failed or not-yet-tried
-            status_column = consolidated_df.get(
-                "auto_download_status", pd.Series(dtype=str)
-            )
-            if isinstance(status_column, pd.Series):
-                failed_mask = status_column.astype(str).str.lower() != "success"
-            else:
-                # Fallback if get returns a scalar
-                failed_mask = pd.Series([True] * len(consolidated_df))
-            failed_df = consolidated_df[failed_mask].copy()
-            # Reset all download statuses and sources to 'Pending' before starting
-            failed_df["auto_download_status"] = "Pending"
-            failed_df["auto_download_message"] = ""
-            failed_df["available_url"] = ""
-            failed_df["download_source"] = ""
-            failed_df["manual_dw_file_url"] = ""
-            failed_df.to_csv(consolidated_path, index=False)
-            # Immediately reload the CSV and update KPIs for the next page load
-            _ = download_service.get_download_data(project_id)
-
-            # Run download in background thread
-            def run_failed() -> None:
-                download_service.download_consolidated_pdfs(
-                    project_path, project_id, failed_df
-                )
-
-            threading.Thread(target=run_failed, daemon=True).start()
-            flash("Retry of failed downloads started in background.", "success")
-        except Exception as e:
-            flash(f"Error retrying failed downloads: {str(e)}", "error")
+    def _start_download(project_id: str, mode: str, label: str) -> Any:
+        """Start a background download job and flash its outcome."""
+        download_service = DownloadService(
+            papervisor, current_app.config.get("DATA_DIR", "data")
+        )
+        result = download_service.start_background_download(project_id, mode)
+        if "error" in result:
+            flash(result["error"], "error")
+        else:
+            flash(f"{label} {result['count']} papers started in background.", "success")
         return redirect(url_for("download_management", project_id=project_id))
 
     @app.route("/project/<project_id>/download_status", methods=["GET"])
@@ -147,18 +109,8 @@ def register_download_routes(app: Flask, papervisor: Any) -> None:
                 papervisor, current_app.config.get("DATA_DIR", "data")
             )
             data = download_service.get_download_data(project_id)
-            # Only return fields needed for AJAX update
             return {
-                "papers": [
-                    {
-                        "paper_id": p["paper_id"],
-                        "auto_download_status": p.get("auto_download_status", ""),
-                        "available_url": p.get("available_url", ""),
-                        "downloaded_file": p.get("downloaded_file", ""),
-                        "download_source": p.get("download_source", ""),
-                    }
-                    for p in data["papers"]
-                ],
+                "papers": [_status_fields(p) for p in data["papers"]],
                 "downloaded_count": data["downloaded_count"],
                 "manual_count": data["manual_count"],
                 "total_papers": data["total_papers"],
@@ -199,8 +151,6 @@ def register_download_routes(app: Flask, papervisor: Any) -> None:
     @app.route("/project/<project_id>/manual_download/<paper_id>", methods=["POST"])
     def manual_download_pdf(project_id: str, paper_id: str) -> Any:
         """Download a PDF from a user-provided URL to the manual folder and update the CSV."""
-        import pandas as pd
-
         url = request.form.get(f"manual_download_url_{paper_id}")
         if not url or not url.lower().startswith("http"):
             flash("Invalid or missing URL for manual download.", "error")
@@ -215,13 +165,6 @@ def register_download_routes(app: Flask, papervisor: Any) -> None:
         project_path = download_service.data_dir / current_project.project_path
         manual_dir = project_path / "pdfs" / "manual"
         manual_dir.mkdir(parents=True, exist_ok=True)
-        consolidated_path = project_path / "pdfs" / "consolidated_papers.csv"
-        consolidated_df = pd.read_csv(consolidated_path)
-        # Ensure column is string type
-        if "manual_dw_file_url" in consolidated_df.columns:
-            consolidated_df["manual_dw_file_url"] = consolidated_df[
-                "manual_dw_file_url"
-            ].astype(str)
         try:
             import requests
 
@@ -233,12 +176,7 @@ def register_download_routes(app: Flask, papervisor: Any) -> None:
                 file_path = manual_dir / filename
                 with open(file_path, "wb") as f:
                     f.write(response.content)
-                # Update CSV with manual file url by paper_id value, not index
-                consolidated_df.loc[
-                    consolidated_df["paper_id"] == int(paper_id), "manual_dw_file_url"
-                ] = filename
-                consolidated_df.to_csv(consolidated_path, index=False)
-                flash("Manual PDF downloaded successfully.", "success")
+                _flash_manual_record(project_path, paper_id, filename, "downloaded")
             else:
                 flash(
                     f"Manual download failed: HTTP {response.status_code} or not a PDF.",
@@ -250,6 +188,7 @@ def register_download_routes(app: Flask, papervisor: Any) -> None:
 
     @app.route("/project/<project_id>/manual_file/<path:filename>")
     def serve_manual_file(project_id: str, filename: str) -> Any:
+        """Serve a manually downloaded or uploaded PDF."""
         from flask import send_from_directory, abort
 
         download_service = DownloadService(
@@ -268,8 +207,6 @@ def register_download_routes(app: Flask, papervisor: Any) -> None:
     @app.route("/project/<project_id>/manual_upload/<paper_id>", methods=["POST"])
     def manual_upload_pdf(project_id: str, paper_id: str) -> Any:
         """Handle manual PDF upload to the manual folder and update the CSV."""
-        import pandas as pd
-
         file = request.files.get(f"manual_upload_pdf_{paper_id}")
         if not file or file.filename == "":
             flash("No file selected for upload.", "error")
@@ -287,43 +224,10 @@ def register_download_routes(app: Flask, papervisor: Any) -> None:
         project_path = download_service.data_dir / current_project.project_path
         manual_dir = project_path / "pdfs" / "manual"
         manual_dir.mkdir(parents=True, exist_ok=True)
-        consolidated_path = project_path / "pdfs" / "consolidated_papers.csv"
-        consolidated_df = pd.read_csv(consolidated_path)
-        # Ensure column is string type
-        if "manual_dw_file_url" in consolidated_df.columns:
-            consolidated_df["manual_dw_file_url"] = consolidated_df[
-                "manual_dw_file_url"
-            ].astype(str)
         try:
             filename = f"{paper_id}_manual.pdf"
-            file_path = manual_dir / filename
-            file.save(file_path)
-            # Robustly update by paper_id column or index
-            if "paper_id" in consolidated_df.columns:
-                mask = consolidated_df["paper_id"] == int(paper_id)
-                if mask.any():
-                    consolidated_df.loc[mask, "manual_dw_file_url"] = filename
-                else:
-                    flash(f"Paper ID {paper_id} not found in CSV.", "error")
-                    return redirect(
-                        url_for("download_management", project_id=project_id)
-                    )
-            elif (
-                consolidated_df.index.name == "paper_id"
-                or consolidated_df.index.name is not None
-            ):
-                if int(paper_id) in consolidated_df.index:
-                    consolidated_df.loc[int(paper_id), "manual_dw_file_url"] = filename
-                else:
-                    flash(f"Paper ID {paper_id} not found in CSV index.", "error")
-                    return redirect(
-                        url_for("download_management", project_id=project_id)
-                    )
-            else:
-                flash("CSV does not contain a 'paper_id' column or index.", "error")
-                return redirect(url_for("download_management", project_id=project_id))
-            consolidated_df.to_csv(consolidated_path, index=False)
-            flash("Manual PDF uploaded successfully.", "success")
+            file.save(manual_dir / filename)
+            _flash_manual_record(project_path, paper_id, filename, "uploaded")
         except Exception as e:
             flash(f"Manual upload failed: {e}", "error")
         return redirect(url_for("download_management", project_id=project_id))

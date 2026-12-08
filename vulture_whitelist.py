@@ -351,3 +351,9 @@ calculate_paper_similarity
 extract_title_from_text
 extract_source_from_text
 preprocess_text
+
+
+# --- src/papervisor/web/services/download_progress_service.py ---
+# DownloadProgress.completed is serialised with dataclasses.asdict() into the
+# download-progress JSON read by the downloads page.
+_.completed  # noqa: F821  (attribute access marks the field as used)

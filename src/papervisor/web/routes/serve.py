@@ -6,6 +6,9 @@ from flask import send_from_directory, request, jsonify, current_app, Flask, Res
 from pathlib import Path
 from typing import Any, Optional, Union
 
+# The only PDF directories under ``<project>/pdfs`` that may be served.
+PDF_SOURCES = frozenset({"automatic", "manual"})
+
 
 def register_serve_routes(app: Flask, papervisor: Any) -> None:
     @app.route("/pdfs/<source>/<filename>")
@@ -13,6 +16,10 @@ def register_serve_routes(app: Flask, papervisor: Any) -> None:
     def serve_pdf(
         source: str, filename: str, project_id: Optional[str] = None
     ) -> Union[Response, tuple[Response, int]]:
+        # ``source`` picks the directory send_from_directory trusts, so it must
+        # be one of the known PDF folders (``..`` would expose the project).
+        if source not in PDF_SOURCES:
+            return jsonify({"error": f"Invalid PDF source '{source}'"}), 404
         # Use provided project_id or fallback to query param
         current_project_id = project_id or request.args.get("project_id")
         if not current_project_id:

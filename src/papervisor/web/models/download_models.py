@@ -35,11 +35,28 @@ class PaperDownloadResult:
         if self.timestamp is None:
             self.timestamp = datetime.now()
 
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "PaperDownloadResult":
+        """Build a result from a DownloadService result dict."""
+        try:
+            status = DownloadStatus(data.get("status"))
+        except ValueError:
+            status = DownloadStatus.FAILED
+        file_path = data.get("file_path")
+        return cls(
+            paper_id=str(data.get("paper_id", "unknown")),
+            status=status,
+            title=data.get("title"),
+            file_path=Path(file_path) if file_path else None,
+            download_source=data.get("url"),
+            error=data.get("error"),
+        )
+
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         return {
             "paper_id": self.paper_id,
-            "status": self.status,
+            "status": self.status.value,
             "title": self.title,
             "file_path": str(self.file_path) if self.file_path else None,
             "download_source": self.download_source,

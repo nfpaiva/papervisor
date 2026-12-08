@@ -1,31 +1,81 @@
 {% extends 'base.html' %}
 
+{% block title %}Dashboard - {{ project.title }}{% endblock %}
+
 {% block content %}
 <div class="container main-content">
-    <h2>Literature Review Projects</h2>
-    {% if projects %}
-        <div class="projects-overview">
-            {% for project in projects %}
-                <div class="project-card">
-                    <div class="project-header">
-                        <h3>{{ project.title }}</h3>
-                        <div class="project-meta">
-                            <span class="badge status-{{ project.status|lower }}">{{ project.status }}</span>
-                            <span class="text-muted">Lead: {{ project.lead_researcher }}</span>
-                            <span class="text-muted">Created: {{ project.created_date }}</span>
-                        </div>
-                    </div>
-                    <p class="project-description">{{ project.description }}</p>
-                    <div class="project-actions">
-                        <a href="{{ url_for('review_papers', project_id=project.project_id) }}" class="btn btn-info">
-                            <i class="icon">🔍</i> Review & Clean Duplicates
-                        </a>
-                    </div>
-                </div>
-            {% endfor %}
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2>📊 {{ project.title }}</h2>
+        <a href="{{ url_for('landing_page') }}" class="btn btn-outline-secondary btn-sm">← All projects</a>
+    </div>
+    <p class="text-muted">
+        <span class="badge bg-secondary">{{ project.status }}</span>
+        Lead: {{ project.lead_researcher }} · Created: {{ project.created_date }}
+    </p>
+    <p>{{ project.description }}</p>
+
+    <div class="stats-grid">
+        <div class="stat-card info">
+            <div class="stat-number">{{ queries|length }}</div>
+            <div class="stat-label">Search queries</div>
         </div>
+        <div class="stat-card">
+            <div class="stat-number">{{ stats.total_papers }}</div>
+            <div class="stat-label">Consolidated papers</div>
+        </div>
+        <div class="stat-card warning">
+            <div class="stat-number">{% if stats.duplicates_resolved %}{{ stats.papers_to_progress }}{% else %}-{% endif %}</div>
+            <div class="stat-label">Papers after duplicate review</div>
+        </div>
+        <div class="stat-card success">
+            <div class="stat-number">{{ stats.downloaded_papers }}</div>
+            <div class="stat-label">PDFs downloaded</div>
+        </div>
+    </div>
+
+    <h4>Search Queries</h4>
+    {% if queries %}
+    <div class="table-responsive mb-4">
+        <table class="table table-sm">
+            <thead>
+                <tr><th>Query ID</th><th>Topic</th><th>Search Query</th><th>Results</th><th>Executed</th></tr>
+            </thead>
+            <tbody>
+                {% for query in queries %}
+                <tr>
+                    <td><code>{{ query.id }}</code></td>
+                    <td>{{ query.topic }}</td>
+                    <td>{{ query.query[:80] }}{% if query.query|length > 80 %}...{% endif %}</td>
+                    <td>
+                        {% if query_stats.get(query.id) %}
+                            <span class="badge bg-info">{{ query_stats.get(query.id).paper_count }} papers</span>
+                        {% else %}
+                            <span class="badge bg-secondary">No results</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ query.executed_date }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
     {% else %}
-        <p>No literature review projects were found in the data directory.</p>
+    <p class="text-muted">No search queries found for this project.</p>
     {% endif %}
+
+    <div class="d-flex flex-wrap gap-2">
+        {% if stats.has_consolidated %}
+        <span class="badge bg-success align-self-center">✓ Consolidated {{ stats.consolidated_date }}</span>
+        <a href="{{ url_for('review_papers', project_id=project_id) }}" class="btn btn-info">🔍 Review &amp; Clean Duplicates</a>
+        <a href="{{ url_for('download_management', project_id=project_id) }}" class="btn btn-secondary">⬇️ Download Management</a>
+        <a href="{{ url_for('text_extraction', project_id=project_id) }}" class="btn btn-secondary">📄 Text Extraction</a>
+        <a href="{{ url_for('screening', project_id=project_id) }}" class="btn btn-secondary">✅ Screening</a>
+        {% else %}
+        <form method="post" action="{{ url_for('consolidate_project') }}" style="display: inline;">
+            <input type="hidden" name="project_id" value="{{ project_id }}">
+            <button type="submit" class="btn btn-warning">🔄 Consolidate Queries</button>
+        </form>
+        {% endif %}
+    </div>
 </div>
 {% endblock %}

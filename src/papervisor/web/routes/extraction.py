@@ -8,8 +8,11 @@ from typing import Any
 
 
 def register_extraction_routes(app: Flask, papervisor: Any) -> None:
+    """Register the text extraction page."""
+
     @app.route("/text_extraction")
     def text_extraction() -> str:
+        """Show extraction status and screening choices for downloaded papers."""
         try:
             project_id = request.args.get("project_id")
             if not project_id:
@@ -19,10 +22,7 @@ def register_extraction_routes(app: Flask, papervisor: Any) -> None:
             )
             data = extraction_service.get_extraction_data(project_id)
             return render_template(
-                "text_extraction.html",
-                project_id=project_id,
-                papers=data["papers"],
-                extraction_status=data["extraction_status"],
+                "text_extraction.html", project_id=project_id, **data
             )
         except Exception as e:
             return render_template("error.html", error=str(e))

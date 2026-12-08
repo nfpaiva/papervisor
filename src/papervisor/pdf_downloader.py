@@ -1,14 +1,22 @@
 """PDF downloader module for automatic paper retrieval."""
 
-from papervisor.web.services.download_service import DownloadService
 from pathlib import Path
-from typing import List, Any, Optional
+from typing import Any, Dict, List, Optional
+
+from papervisor.web.models.download_models import PaperDownloadResult
+from papervisor.web.services.download_service import DownloadService
+
+
+def _to_results(results: List[Dict[str, Any]]) -> List[PaperDownloadResult]:
+    """Convert DownloadService result dicts to the public result objects."""
+    return [PaperDownloadResult.from_dict(result) for result in results]
 
 
 class PDFDownloader:
     """
-    Deprecated: Use DownloadService for all download operations.
-    This class is now a thin wrapper for legacy compatibility.
+    Thin wrapper over DownloadService for the CLI and the Papervisor API.
+
+    It keeps the public contract: downloads return PaperDownloadResult objects.
     """
 
     def __init__(self, project_path: Path, delay_between_requests: float = 1.0):
@@ -16,22 +24,20 @@ class PDFDownloader:
 
         Args:
             project_path: Path to the literature review project
-            delay_between_requests: Delay in seconds between download requests (deprecated, unused)
+            delay_between_requests: Delay in seconds between download requests
         """
         self.project_path = project_path
-        # Note: delay_between_requests parameter is deprecated and no longer used
-        # Keeping for backward compatibility but ignoring value
-        _ = delay_between_requests
 
         # Create required directory structure
         self._create_directories()
 
-        # Initialize DownloadService
-        self.service = DownloadService(None, str(project_path.parent))
+        self.service = DownloadService(
+            None, str(project_path.parent), delay=delay_between_requests
+        )
 
     def download_query_pdfs(
         self, query_id: str, papers_df: Any, max_downloads: Optional[int] = None
-    ) -> List[Any]:
+    ) -> List[PaperDownloadResult]:
         """Download PDFs for all papers in a query result.
 
         Args:
@@ -42,8 +48,10 @@ class PDFDownloader:
         Returns:
             List of download results
         """
-        return self.service.download_query_pdfs(
-            self.project_path, query_id, papers_df, max_downloads
+        return _to_results(
+            self.service.download_query_pdfs(
+                self.project_path, query_id, papers_df, max_downloads
+            )
         )
 
     def download_project_pdfs(
@@ -52,7 +60,7 @@ class PDFDownloader:
         query_ids: Any,
         papers_data: Any,
         max_downloads: Optional[int] = None,
-    ) -> dict[Any, Any]:
+    ) -> Dict[str, List[PaperDownloadResult]]:
         """Download PDFs for all queries in a project.
 
         Args:
@@ -64,13 +72,14 @@ class PDFDownloader:
         Returns:
             Dictionary mapping query IDs to download results
         """
-        return self.service.download_project_pdfs(
+        results = self.service.download_project_pdfs(
             self.project_path, project_id, query_ids, papers_data, max_downloads
         )
+        return {query_id: _to_results(items) for query_id, items in results.items()}
 
     def download_consolidated_pdfs(
         self, project_id: str, consolidated_df: Any, max_downloads: Optional[int] = None
-    ) -> dict[Any, Any]:
+    ) -> Dict[str, List[PaperDownloadResult]]:
         """
         Download PDFs using the consolidated CSV approach.
 
@@ -83,11 +92,16 @@ class PDFDownloader:
             max_downloads: Maximum number of downloads (for testing)
 
         Returns:
-            Dictionary mapping query IDs to download results (for compatibility)
+            Dictionary mapping source query IDs to download results
         """
-        return self.service.download_consolidated_pdfs(
+        results = self.service.download_consolidated_pdfs(
             self.project_path, project_id, consolidated_df, max_downloads
         )
+        return {query_id: _to_results(items) for query_id, items in results.items()}
+
+    def get_download_statistics(self, query_id: Optional[str] = None) -> Dict[str, Any]:
+        """Return download statistics for the project or one query."""
+        return self.service.compute_download_statistics(self.project_path, query_id)
 
     def _create_directories(self) -> None:
         """Create required directory structure."""
@@ -96,5 +110,3 @@ class PDFDownloader:
         (self.project_path / "pdfs" / "automatic" / "reports").mkdir(
             parents=True, exist_ok=True
         )
-
-    # Legacy methods removed - were unused in current implementation

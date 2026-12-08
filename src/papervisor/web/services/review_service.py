@@ -7,6 +7,8 @@ import pandas as pd
 from pathlib import Path
 import difflib
 
+from papervisor.web.services.project_service import ensure_paper_ids
+
 
 class ReviewService:
     def __init__(self, papervisor: Any, data_dir: str) -> None:
@@ -27,14 +29,16 @@ class ReviewService:
         # Load search queries for display
         search_queries = []
         try:
-            search_queries = current_project.load_project_queries()
-        except Exception:
+            search_queries = self.papervisor.list_project_queries(project_id)
+        except Exception as e:
             # If queries can't be loaded, continue without them
+            print(f"Error loading queries for project {project_id}: {e}")
             search_queries = []
-        papers_df = pd.read_csv(consolidated_path)
+        # paper_id falls back to the row index (same rule as duplicate resolution)
+        papers_df = ensure_paper_ids(pd.read_csv(consolidated_path))
         papers_data = []
-        for idx, paper in papers_df.iterrows():
-            paper_id = str(paper.get("paper_id", idx))
+        for _, paper in papers_df.iterrows():
+            paper_id = str(paper["paper_id"])
             title = paper.get("title", paper.get("Title", "Unknown Title"))
             authors = paper.get("authors", paper.get("Authors", "Unknown Authors"))
             year = paper.get("year", paper.get("Year", "Unknown"))

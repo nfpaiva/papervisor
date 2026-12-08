@@ -33,17 +33,22 @@ def register_action_routes(app: Flask, papervisor: Any) -> None:
             project_id = request.args.get("project_id")
         if not project_id:
             return jsonify({"error": "Project ID is required"}), 400
+        paper_id = request.form.get("paper_id")
         url = request.form.get("url")
-        if not url:
-            return jsonify({"error": "URL is required"}), 400
+        if not paper_id or not url:
+            flash("Paper ID and URL are required.", "error")
+            return redirect(url_for("download_management", project_id=str(project_id)))
         url_service = URLSubmissionService(
             papervisor, current_app.config.get("DATA_DIR", "data")
         )
-        result = url_service.submit_url(str(project_id), str(url))
+        result = url_service.submit_url(str(project_id), str(paper_id), str(url))
         if "error" in result:
-            flash(result["error"], "error")
+            flash(f"Failed to download paper {paper_id}: {result['error']}", "error")
         else:
-            flash("URL submitted successfully!", "success")
+            flash(
+                f"Successfully downloaded paper {paper_id}: {result['filename']}",
+                "success",
+            )
         return redirect(url_for("download_management", project_id=str(project_id)))
 
     @app.route("/download_all_missing", methods=["POST"])
@@ -104,6 +109,13 @@ def register_action_routes(app: Flask, papervisor: Any) -> None:
         result = extraction_service.extract_single_paper(str(project_id), str(paper_id))
         if "error" in result:
             return jsonify({"status": "error", "message": result["error"]}), 400
+        if result.get("status") not in ("success", "partial"):
+            # The PDF exists but extraction itself failed: a server-side error.
+            message = result.get("message") or "Text extraction failed."
+            return (
+                jsonify({"status": "error", "message": message, "result": result}),
+                500,
+            )
         return jsonify({"status": "success", "result": result})
 
     @app.route("/retry_all_text_extraction", methods=["POST"])
@@ -190,14 +202,18 @@ def register_action_routes(app: Flask, papervisor: Any) -> None:
 
     @app.route("/upload_pdf", methods=["POST"])
     def upload_pdf_legacy() -> Any:
+        """Legacy upload endpoint: handle the upload for ``?project_id=``."""
         project_id = request.args.get("project_id")
         if not project_id:
             flash("No project specified", "error")
             return redirect(url_for("landing_page"))
-        return redirect(url_for("project_upload_pdf", project_id=project_id))
+        # Dispatch in-process: a redirect would turn the multipart POST into
+        # a GET (302) or depend on the client resending the body (307).
+        return project_upload_pdf(str(project_id))
 
     @app.route("/project/<project_id>/upload_pdf", methods=["POST"])
     def project_upload_pdf(project_id: str) -> Any:
+        """Store an uploaded PDF as the manual PDF of the form's paper_id."""
         paper_id = request.form.get("paper_id")
         uploaded_file = request.files.get("pdf_file")
         if not paper_id:
