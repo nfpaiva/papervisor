@@ -2,6 +2,102 @@
 
 {% block title %}Text Extraction - {{ project_id }}{% endblock %}
 
+{% block extra_head %}
+<style>
+/* KPI Container - Horizontal Layout */
+.kpi-container {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+}
+
+.kpi-item {
+    flex: 1;
+    display: flex;
+    justify-content: center;
+}
+
+.kpi-square {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 15px 10px;
+    border-radius: 8px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    height: 80px;
+    width: 100%;
+    text-align: center;
+    max-width: 150px;
+}
+
+.kpi-number {
+    font-size: 1.8rem;
+    font-weight: bold;
+    line-height: 1;
+    margin-bottom: 3px;
+}
+
+.kpi-label {
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.1;
+    opacity: 0.9;
+}
+
+.kpi-button {
+    height: 80px;
+    width: 100%;
+    max-width: 150px;
+    border-radius: 8px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    font-size: 0.8rem;
+}
+
+.table-fixed {
+    table-layout: fixed;
+    width: 100%;
+}
+
+.table-fixed th,
+.table-fixed td {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.table-fixed td:nth-child(2) {
+    white-space: normal;
+    word-wrap: break-word;
+}
+
+.table-sm td, .table-sm th {
+    padding: 0.3rem;
+    font-size: 0.85em;
+    line-height: 1.3;
+    vertical-align: middle;
+}
+
+.btn-xs {
+    padding: 0.1rem 0.3rem;
+    font-size: 0.7rem;
+    line-height: 1.2;
+    border-radius: 0.2rem;
+}
+
+.badge-sm {
+    font-size: 0.7em;
+    padding: 0.2em 0.4em;
+}
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="container-fluid">
     <div class="row">
@@ -82,7 +178,7 @@
             </div>
 
             <!-- Papers Processing Status -->
-            <form method="POST" action="{{ url_for('save_screening_actions') }}">
+            <form method="POST" action="{{ url_for('save_screening_actions', project_id=project_id) }}">
                 <div class="card">
                     <div class="card-header py-2">
                         <h6 class="mb-0">📚 Text Extraction Status</h6>
@@ -124,7 +220,7 @@
                                         {% elif paper.get('extraction_status') == 'partial' %}
                                             <span class="badge badge-warning">⚠️ Partial</span>
                                         {% elif paper.get('extraction_status') == 'failed' %}
-                                            <span class="badge badge-danger">❌ Failed</span>
+                                            <span class="badge badge-danger" title="{{ paper.error }}">❌ Failed</span>
                                         {% elif paper.get('extraction_status') == 'processing' %}
                                             <span class="badge badge-info">🔄 Processing</span>
                                         {% else %}
@@ -172,7 +268,7 @@
                                         {% endif %}
                                     </td>
                                     <td class="text-center">
-                                        {% if paper.is_downloaded and not paper.get('extraction_status') %}
+                                        {% if paper.is_downloaded and paper.get('extraction_status') == 'pending' %}
                                             <button class="btn btn-primary btn-xs mb-1" onclick="extractSingle('{{ paper.paper_id }}')">
                                                 Extract
                                             </button>
@@ -221,6 +317,9 @@
                 <!-- Save Actions Button -->
                 {% if papers %}
                 <div class="card-footer text-center">
+                    <button type="submit" class="btn btn-primary btn-lg">
+                        <i class="fas fa-save"></i> Save Screening Actions
+                    </button>
                     <a href="{{ url_for('screening', project_id=project_id) }}" class="btn btn-success btn-lg">
                         <i class="fas fa-check"></i> Go to Screening
                     </a>
@@ -239,7 +338,9 @@
         </div>
     </div>
 </div>
+{% endblock %}
 
+{% block extra_scripts %}
 <script>
 function startExtractAll() {
     const btn = document.getElementById('extractAllBtn');
@@ -380,98 +481,4 @@ function resetExtractionButton() {
     progress.style.display = 'none';
 }
 </script>
-
-<style>
-/* KPI Container - Horizontal Layout */
-.kpi-container {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-}
-
-.kpi-item {
-    flex: 1;
-    display: flex;
-    justify-content: center;
-}
-
-.kpi-square {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    padding: 15px 10px;
-    border-radius: 8px;
-    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-    height: 80px;
-    width: 100%;
-    text-align: center;
-    max-width: 150px;
-}
-
-.kpi-number {
-    font-size: 1.8rem;
-    font-weight: bold;
-    line-height: 1;
-    margin-bottom: 3px;
-}
-
-.kpi-label {
-    font-size: 0.75rem;
-    font-weight: 500;
-    line-height: 1.1;
-    opacity: 0.9;
-}
-
-.kpi-button {
-    height: 80px;
-    width: 100%;
-    max-width: 150px;
-    border-radius: 8px;
-    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    font-size: 0.8rem;
-}
-
-.table-fixed {
-    table-layout: fixed;
-    width: 100%;
-}
-
-.table-fixed th,
-.table-fixed td {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.table-fixed td:nth-child(2) {
-    white-space: normal;
-    word-wrap: break-word;
-}
-
-.table-sm td, .table-sm th {
-    padding: 0.3rem;
-    font-size: 0.85em;
-    line-height: 1.3;
-    vertical-align: middle;
-}
-
-.btn-xs {
-    padding: 0.1rem 0.3rem;
-    font-size: 0.7rem;
-    line-height: 1.2;
-    border-radius: 0.2rem;
-}
-
-.badge-sm {
-    font-size: 0.7em;
-    padding: 0.2em 0.4em;
-}
-</style>
 {% endblock %}
