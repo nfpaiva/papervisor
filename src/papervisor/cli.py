@@ -5,6 +5,7 @@ import sys
 from typing import Dict, Any
 
 from .core import Papervisor
+from .protocol.commands import register_protocol_parser, run_protocol_command
 from .web.models.download_models import DownloadStatus
 
 
@@ -123,11 +124,17 @@ def main() -> None:
     web_parser.add_argument("--port", type=int, default=5000, help="Port to bind to")
     web_parser.add_argument("--data-dir", default="data", help="Data directory path")
 
+    # Review protocol commands (no project data directory needed)
+    register_protocol_parser(subparsers)
+
     args = parser.parse_args()
 
     if not args.command:
         parser.print_help()
         return
+
+    if args.command == "protocol":
+        sys.exit(run_protocol_command(args))
 
     try:
         papervisor = Papervisor(args.data_dir)
