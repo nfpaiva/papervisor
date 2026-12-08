@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List
 
+from ..search.arxiv import arxiv_doi
+
 CORPUS_JSONL = "corpus.jsonl"
 CORPUS_CSV = "corpus.csv"
 
@@ -51,13 +53,32 @@ def load_runs(out_dir: Path, protocol_id: str) -> RunRecords:
             continue
         result.runs.append(run_dir.name)
         for path in sorted(run_dir.glob("*/*/records.jsonl")):
-            result.records.extend(read_jsonl(path))
+            result.records.extend(upgrade_arxiv(r) for r in read_jsonl(path))
     if foreign:
         raise DedupeError(
             f"runs from another protocol than {protocol_id!r} in {out_dir}: "
             + ", ".join(foreign)
         )
     return result
+
+
+def upgrade_arxiv(record: Dict[str, Any]) -> Dict[str, Any]:
+    """Give an arXiv record from an older run arXiv's DOI, as runs now do.
+
+    Runs made before #33 stored the published version's DOI on arXiv
+    records (or none), which would merge a preprint into its journal
+    article. The journal DOI becomes a ``related`` link, as the connector
+    now writes it.
+    """
+    arxiv_id = (record.get("source_ids") or {}).get("arxiv")
+    from_arxiv = any(f.get("source") == "arxiv" for f in record.get("found_by") or [])
+    doi = record.get("doi")
+    if not (from_arxiv and arxiv_id) or (doi or "").lower() == arxiv_doi(arxiv_id):
+        return record
+    related = list(record.get("related") or [])
+    if doi:
+        related.append({"relation": "preprint_of", "doi": doi})
+    return {**record, "doi": arxiv_doi(arxiv_id), "related": related}
 
 
 def read_jsonl(path: Path) -> List[Dict[str, Any]]:

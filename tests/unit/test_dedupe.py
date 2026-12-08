@@ -10,6 +10,7 @@ import yaml
 
 from papervisor.cli import main
 from papervisor.dedupe import DedupeError, run_dedupe
+from papervisor.dedupe.matching import Item, _Groups, _title_author_pairs, cluster
 from papervisor.search.records import Record
 
 NOW = datetime(2026, 12, 8, 22, 0, 0, tzinfo=timezone.utc)
@@ -137,6 +138,54 @@ def test_short_titles_need_the_same_first_author(tmp_path: Path) -> None:
     records = corpus(tmp_path)
     assert len(records) == 2
     assert sorted(len(r["found_by"]) for r in records) == [1, 2]
+    # Both compute t:hash("introduction|2020"); the later one gets a suffix.
+    ids = [r["record_id"] for r in records]
+    assert ids[1] == ids[0] + "#2"
+    assert all(other not in r["aliases"] for r in records for other in ids)
+
+
+def test_short_titles_without_authors_never_merge_but_rerun_stably(
+    tmp_path: Path,
+) -> None:
+    """Two author-less "Introduction" papers stay apart, and stay two on rerun."""
+    add_run(
+        tmp_path,
+        "r1",
+        [
+            rec("gscholar_pop", title="Introduction", year=2020),
+            rec("semantic_scholar", title="Introduction", year=2020),
+        ],
+    )
+    dedupe(tmp_path)
+    assert len(corpus(tmp_path)) == 2
+    add_run(
+        tmp_path,
+        "r2",
+        [
+            rec("gscholar_pop", title="Introduction", year=2020),
+            rec("semantic_scholar", title="Introduction", year=2020),
+        ],
+    )
+    dedupe(tmp_path)
+    records = corpus(tmp_path)
+    assert len(records) == 2
+    assert [[f["source"] for f in r["found_by"]] for r in records] == [
+        ["gscholar_pop", "gscholar_pop"],
+        ["semantic_scholar", "semantic_scholar"],
+    ]
+
+
+def test_repeated_finds_are_compared_once_per_group() -> None:
+    """A publication found thousands of times yields no quadratic pair list."""
+    items = [
+        Item(rec("openalex", year=2020, authors=["Ana Silva"]).to_dict())
+        for _ in range(3000)
+    ]
+    groups = _Groups(items)
+    for index in range(1, len(items)):
+        groups.union(0, index)
+    assert _title_author_pairs(items, groups) == []
+    assert len(cluster(items).merges) == 2999
 
 
 @pytest.mark.parametrize(
@@ -240,6 +289,30 @@ def test_arxiv_published_doi_hint_resolves_to_the_record(tmp_path: Path) -> None
     )
     dedupe(tmp_path)
     preprint, published = corpus(tmp_path)
+    assert preprint["related"] == [
+        {"relation": "preprint_of", "doi": "10.1000/j", "record_id": "doi:10.1000/j"}
+    ]
+    assert published["related"][0]["relation"] == "published_as"
+
+
+def test_arxiv_records_of_older_runs_are_upgraded(tmp_path: Path) -> None:
+    """Runs before #33 put the journal DOI on arXiv records: link, not merge."""
+    add_run(
+        tmp_path,
+        "r1",
+        [
+            rec(
+                "arxiv",
+                doi="10.1000/j",
+                is_preprint=True,
+                source_ids={"arxiv": "2101.4"},
+            ),
+            rec("openalex", doi="10.1000/j", year=2022),
+        ],
+    )
+    dedupe(tmp_path)
+    preprint, published = corpus(tmp_path)
+    assert preprint["doi"] == "10.48550/arxiv.2101.4"
     assert preprint["related"] == [
         {"relation": "preprint_of", "doi": "10.1000/j", "record_id": "doi:10.1000/j"}
     ]

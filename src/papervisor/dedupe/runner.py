@@ -76,11 +76,40 @@ def _merge_groups(
     """
     records: List[Dict[str, Any]] = []
     record_of: Dict[int, int] = {}
+    in_corpus: List[bool] = []
     for group in sorted(clustering.groups, key=min):
         for index in group:
             record_of[index] = len(records)
-        records.append(merge_group([items[index] for index in group]))
+        members = [items[index] for index in group]
+        records.append(merge_group(members))
+        in_corpus.append(any(item.existing for item in members))
+    _make_ids_unique(records, in_corpus, items)
     return records, record_of
+
+
+def _make_ids_unique(
+    records: List[Dict[str, Any]], in_corpus: List[bool], items: List[Item]
+) -> None:
+    """Give a new record whose id is taken the id plus ``#2``, ``#3``...
+
+    Two different records can compute the same id: a ``t:`` id hashes only
+    the title and year, so two papers called "Introduction" from one year
+    share it. Corpus records keep their ids; their aliases are reserved too.
+    """
+    taken: Set[str] = set()
+    for item in items:
+        if item.existing:
+            taken.update(item.id_keys())
+    for record, fixed in zip(records, in_corpus):
+        if record["record_id"] in taken and not fixed:
+            base, number = record["record_id"], 2
+            while f"{base}#{number}" in taken:
+                number += 1
+            record["record_id"] = f"{base}#{number}"
+        taken.add(record["record_id"])
+    ids = {record["record_id"] for record in records}
+    for record in records:  # an alias must not name another record
+        record["aliases"] = [a for a in record["aliases"] if a not in ids]
 
 
 def _link_versions(

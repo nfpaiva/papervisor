@@ -109,10 +109,13 @@ def _merged_groups(
     rules: Dict[int, Set[str]] = {}
     for match in clustering.merges:
         rules.setdefault(record_of[match.first], set()).add(match.rule)
+    members_of: Dict[int, List[int]] = {}
+    for item_index, record_index in record_of.items():
+        if record_index in rules:
+            members_of.setdefault(record_index, []).append(item_index)
     groups = []
     for index in sorted(rules):
-        members = [i for i, r in record_of.items() if r == index]
-        variants = _variants([items[i] for i in members])
+        variants = _variants([items[i] for i in members_of[index]])
         if len(variants) > 1:
             groups.append(
                 {

@@ -2,13 +2,16 @@
 
 Records are grouped by these rules, strongest first:
 
-1. ``doi``: the same DOI.
-2. ``source_id``: the same OpenAlex work, Semantic Scholar paper or arXiv id.
-3. ``title_year``: the same normalised title and year (titles of at least
+1. ``seen_before``: a corpus record found again by the same source and
+   query, with the same id and first author (keeps reruns stable even for
+   records the other rules cannot tell apart).
+2. ``doi``: the same DOI.
+3. ``source_id``: the same OpenAlex work, Semantic Scholar paper or arXiv id.
+4. ``title_year``: the same normalised title and year (titles of at least
    three words; shorter ones are too generic).
-4. ``title_author``: the same normalised title, years at most one apart, and
-   the same first-author surname (with no authors on either side: the same
-   year).
+5. ``title_author``: the same normalised title, years at most one apart, and
+   the same first-author surname. Without authors on either side, only for
+   titles of at least three words and the same year.
 
 A ``t:`` record id is a hash of title and year, so it is matched through
 the title rules, never on its own.
@@ -23,7 +26,8 @@ reported as possible duplicates instead.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
+from functools import cached_property
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from ..identifiers import make_record_id, normalize_doi, normalize_title
 
@@ -43,13 +47,13 @@ class Item:
     data: Dict[str, Any]
     existing: bool = False
 
-    @property
+    @cached_property
     def doi(self) -> Optional[str]:
         """The canonical DOI, if any."""
         value = self.data.get("doi")
         return normalize_doi(value) if value else None
 
-    @property
+    @cached_property
     def computed_id(self) -> Optional[str]:
         """The id this record's own metadata gives."""
         return make_record_id(self.doi, self.data.get("title"), self.data.get("year"))
@@ -59,12 +63,12 @@ class Item:
         """Whether the record is a preprint."""
         return bool(self.data.get("is_preprint"))
 
-    @property
+    @cached_property
     def title_key(self) -> str:
         """The normalised title."""
         return normalize_title(self.data.get("title") or "")
 
-    @property
+    @cached_property
     def first_author(self) -> str:
         """The first author's normalised surname, or ''."""
         authors = self.data.get("authors") or []
@@ -78,6 +82,18 @@ class Item:
             keys.add(self.data.get("record_id") or "")
             keys.update(self.data.get("aliases") or [])
         return {key for key in keys if key}
+
+    def seen_keys(self) -> Set[str]:
+        """``id|source|query|first author`` for each place this record was found."""
+        found = {
+            (str(entry.get("source")), str(entry.get("query_id")))
+            for entry in self.data.get("found_by") or []
+        }
+        return {
+            f"{record_id}|{source}|{query}|{self.first_author}"
+            for record_id in self.id_keys()
+            for source, query in found
+        }
 
     def source_keys(self) -> Set[str]:
         """``source:id`` keys for each source's own identifier."""
@@ -144,8 +160,8 @@ def cluster(items: List[Item]) -> Clustering:
     """Group ``items`` into publications; see the module docstring."""
     groups = _Groups(items)
     result = Clustering(groups=[])
-    for rule, pairs in _candidate_pairs(items):
-        for first, second in pairs:
+    for rule, pairs_for in _RULES:
+        for first, second in pairs_for(items, groups):
             _apply(rule, first, second, items, groups, result)
     result.links.extend(_published_doi_links(items))
     by_root: Dict[int, List[int]] = {}
@@ -174,16 +190,6 @@ def _apply(
     reason = groups.union(first, second)
     target = result.refused if reason else result.merges
     target.append(Match(rule, first, second, reason))
-
-
-def _candidate_pairs(
-    items: List[Item],
-) -> Iterable[Tuple[str, List[Tuple[int, int]]]]:
-    """Yield each rule with the item pairs it matches, in a stable order."""
-    yield "doi", _pairs_by_key(items, lambda item: {item.doi} if item.doi else set())
-    yield "source_id", _pairs_by_key(items, lambda item: item.source_keys())
-    yield "title_year", _pairs_by_key(items, _title_year_keys)
-    yield "title_author", _title_author_pairs(items)
 
 
 def _pairs_by_key(
@@ -227,24 +233,40 @@ def _title_year_keys(item: Item) -> Set[str]:
     return {f"{title}|{item.data.get('year') or ''}"}
 
 
-def _title_author_pairs(items: List[Item]) -> List[Tuple[int, int]]:
+def _title_author_pairs(items: List[Item], groups: "_Groups") -> List[Tuple[int, int]]:
     """Pairs with the same title and first author, years at most one apart.
 
     A preprint and its published version may be further apart in years;
-    for them the same title and first author are enough to link.
+    for them the same title and first author are enough to link. Only one
+    item per group, year and preprint status is compared, so a publication
+    found many times over many runs costs no more than one found once.
     """
     by_title: Dict[Tuple[str, str], List[int]] = {}
     for index, item in enumerate(items):
-        if item.title_key:
+        long_title = len(item.title_key.split()) >= MIN_TITLE_WORDS
+        if item.title_key and (item.first_author or long_title):
             by_title.setdefault((item.title_key, item.first_author), []).append(index)
     pairs: List[Tuple[int, int]] = []
     for key in sorted(by_title):
-        indexes = by_title[key]
-        for position, first in enumerate(indexes):
-            for second in indexes[position + 1 :]:
-                if _close_years(items[first], items[second]):
+        shown = _representatives(by_title[key], items, groups)
+        for position, first in enumerate(shown):
+            for second in shown[position + 1 :]:
+                distinct = groups.find(first) != groups.find(second)
+                if distinct and _close_years(items[first], items[second]):
                     pairs.append((first, second))
     return pairs
+
+
+def _representatives(
+    indexes: List[int], items: List[Item], groups: "_Groups"
+) -> List[int]:
+    """The first item of each (group, year, preprint status) among ``indexes``."""
+    chosen: Dict[Tuple[int, Any, bool], int] = {}
+    for index in indexes:
+        item = items[index]
+        key = (groups.find(index), item.data.get("year"), item.is_preprint)
+        chosen.setdefault(key, index)
+    return list(chosen.values())
 
 
 def _close_years(first: Item, second: Item) -> bool:
@@ -274,3 +296,16 @@ def _published_doi_links(items: List[Item]) -> List[Match]:
             if entry.get("relation") == PREPRINT_OF and doi in by_doi:
                 links.append(Match("published_doi", index, by_doi[doi]))
     return links
+
+
+PairsFor = Callable[[List[Item], _Groups], List[Tuple[int, int]]]
+_RULES: Tuple[Tuple[str, PairsFor], ...] = (
+    ("seen_before", lambda items, _: _pairs_by_key(items, Item.seen_keys)),
+    (
+        "doi",
+        lambda items, _: _pairs_by_key(items, lambda i: {i.doi} if i.doi else set()),
+    ),
+    ("source_id", lambda items, _: _pairs_by_key(items, Item.source_keys)),
+    ("title_year", lambda items, _: _pairs_by_key(items, _title_year_keys)),
+    ("title_author", _title_author_pairs),
+)
