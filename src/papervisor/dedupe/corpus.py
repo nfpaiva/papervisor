@@ -91,13 +91,13 @@ def read_jsonl(path: Path) -> List[Dict[str, Any]]:
 
 def write_corpus(out_dir: Path, records: List[Dict[str, Any]]) -> None:
     """Write corpus.jsonl and its flat view corpus.csv."""
-    with _atomic(out_dir / CORPUS_JSONL) as handle:
+    with atomic_write(out_dir / CORPUS_JSONL) as handle:
         for record in records:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
     columns: List[str] = []
     for record in records:
         columns.extend(name for name in record if name not in columns)
-    with _atomic(out_dir / CORPUS_CSV) as handle:
+    with atomic_write(out_dir / CORPUS_CSV) as handle:
         writer = csv.DictWriter(handle, fieldnames=columns, lineterminator="\n")
         writer.writeheader()
         for record in records:
@@ -117,7 +117,7 @@ def flat(value: Any) -> str:
     return str(value)
 
 
-class _atomic:
+class atomic_write:
     """Write a text file through a temporary file and an atomic rename."""
 
     def __init__(self, path: Path) -> None:

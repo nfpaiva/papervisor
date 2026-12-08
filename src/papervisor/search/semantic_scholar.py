@@ -88,10 +88,11 @@ def paper_to_record(paper: Dict[str, Any]) -> Record:
 
 
 def _is_preprint(paper: Dict[str, Any], external: Dict[str, Any]) -> bool:
-    """An arXiv paper with no DOI and no other venue is taken as a preprint."""
+    """An arXiv paper with no DOI but arXiv's, and no other venue, is a preprint."""
     venue = str(paper.get("venue") or "").lower()
+    doi = str(external.get("DOI") or "").lower()
     return (
         bool(external.get("ArXiv"))
-        and not external.get("DOI")
+        and (not doi or doi.startswith("10.48550/arxiv."))
         and (not venue or "arxiv" in venue)
     )

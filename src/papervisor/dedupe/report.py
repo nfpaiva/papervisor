@@ -11,6 +11,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Set, Tuple
 
+from .corpus import atomic_write
 from .matching import Clustering, Item, Match
 
 REPORT_JSON = "dedupe_report.json"
@@ -158,10 +159,10 @@ def _variants(members: List[Item]) -> List[Dict[str, Any]]:
 def write_report(out_dir: Path, report: Dict[str, Any]) -> List[Path]:
     """Write dedupe_report.json and dedupe_report.md; return their paths."""
     json_path, md_path = out_dir / REPORT_JSON, out_dir / REPORT_MD
-    json_path.write_text(
-        json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
-    md_path.write_text(render_markdown(report), encoding="utf-8")
+    with atomic_write(json_path) as handle:
+        handle.write(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+    with atomic_write(md_path) as handle:
+        handle.write(render_markdown(report))
     return [json_path, md_path]
 
 

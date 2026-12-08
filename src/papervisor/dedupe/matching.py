@@ -2,9 +2,11 @@
 
 Records are grouped by these rules, strongest first:
 
-1. ``seen_before``: a corpus record found again by the same source and
-   query, with the same id and first author (keeps reruns stable even for
-   records the other rules cannot tell apart).
+1. ``seen_before``: a new record that replays a corpus record: the same id,
+   source, query and first author, no conflicting source id, and the same
+   preprint status. It keeps reruns stable for records no other rule can
+   tell apart (an author-less "Introduction"), and never joins two new
+   records.
 2. ``doi``: the same DOI.
 3. ``source_id``: the same OpenAlex work, Semantic Scholar paper or arXiv id.
 4. ``title_year``: the same normalised title and year (titles of at least
@@ -16,9 +18,12 @@ Records are grouped by these rules, strongest first:
 A ``t:`` record id is a hash of title and year, so it is matched through
 the title rules, never on its own.
 
-An arXiv preprint and its published version are separate reports: a match
-between a preprint and a non-preprint (by arXiv id or title) links them
-instead of merging them, as does an arXiv entry's published DOI.
+A DOI names one report, so the DOI rule merges whatever the sources say
+about preprint status; the other rules only merge records of the same
+status. An arXiv preprint and its published version are separate reports: after merging, every preprint
+group is linked to every published group sharing an arXiv id, a title and
+year, or a title and first author with it, or named by its arXiv entry's
+published DOI.
 
 Two groups are never merged when that would join two corpus records (their
 ids and screening decisions must stay) or two different DOIs; such pairs are
@@ -162,8 +167,12 @@ def cluster(items: List[Item]) -> Clustering:
     result = Clustering(groups=[])
     for rule, pairs_for in _RULES:
         for first, second in pairs_for(items, groups):
-            _apply(rule, first, second, items, groups, result)
-    result.links.extend(_published_doi_links(items))
+            if groups.find(first) == groups.find(second):
+                continue
+            reason = groups.union(first, second)
+            target = result.refused if reason else result.merges
+            target.append(Match(rule, first, second, reason))
+    result.links = _version_links(items, groups)
     by_root: Dict[int, List[int]] = {}
     for index in range(len(items)):
         by_root.setdefault(groups.find(index), []).append(index)
@@ -171,58 +180,74 @@ def cluster(items: List[Item]) -> Clustering:
     return result
 
 
-def _apply(
-    rule: str,
-    first: int,
-    second: int,
-    items: List[Item],
-    groups: _Groups,
-    result: Clustering,
-) -> None:
-    """Merge, link or refuse one candidate pair."""
-    if rule in ("source_id", "title_year", "title_author") and (
-        items[first].is_preprint != items[second].is_preprint
-    ):
-        result.links.append(Match(rule, first, second))
-        return
-    if groups.find(first) == groups.find(second):
-        return
-    reason = groups.union(first, second)
-    target = result.refused if reason else result.merges
-    target.append(Match(rule, first, second, reason))
+def _seen_before_pairs(items: List[Item], _: "_Groups") -> List[Tuple[int, int]]:
+    """New records that replay a corpus record (see the module docstring)."""
+    corpus_by_key: Dict[str, int] = {}
+    for index, item in enumerate(items):
+        if item.existing:
+            for key in sorted(item.seen_keys()):
+                corpus_by_key.setdefault(key, index)
+    pairs = []
+    for index, item in enumerate(items):
+        if item.existing:
+            continue
+        for key in sorted(item.seen_keys()):
+            match = corpus_by_key.get(key)
+            if match is not None and _compatible(items[match], item):
+                pairs.append((match, index))
+                break
+    return pairs
 
 
-def _pairs_by_key(
+def _compatible(first: Item, second: Item) -> bool:
+    """Same preprint status, and no source id that differs between them."""
+    if first.is_preprint != second.is_preprint:
+        return False
+    ids_a = first.data.get("source_ids") or {}
+    ids_b = second.data.get("source_ids") or {}
+    return all(
+        str(ids_a[name]).lower() == str(ids_b[name]).lower()
+        for name in ids_a.keys() & ids_b.keys()
+    )
+
+
+def _buckets(
     items: List[Item], keys_of: Callable[[Item], Set[str]]
-) -> List[Tuple[int, int]]:
-    """Pair every item with the first item sharing a key, per preprint status.
-
-    Within a key, the first preprint and first non-preprint each pair with
-    the later items of their own status, and with each other once (a link).
-    """
+) -> Dict[str, List[int]]:
+    """Item indexes per key, keys in sorted order."""
     buckets: Dict[str, List[int]] = {}
     for index, item in enumerate(items):
         for key in keys_of(item):
             buckets.setdefault(key, []).append(index)
-    pairs: List[Tuple[int, int]] = []
-    for key in sorted(buckets):
-        pairs.extend(_bucket_pairs(buckets[key], items))
-    return pairs
+    return {key: buckets[key] for key in sorted(buckets)}
 
 
-def _bucket_pairs(indexes: List[int], items: List[Item]) -> List[Tuple[int, int]]:
-    """Return the pairs for one bucket of items sharing a key."""
-    leaders: Dict[bool, int] = {}
-    pairs: List[Tuple[int, int]] = []
-    for index in indexes:
-        status = items[index].is_preprint
-        if status in leaders:
-            pairs.append((leaders[status], index))
-        else:
-            leaders[status] = index
-    if len(leaders) == 2:
-        pairs.append((leaders[True], leaders[False]))
-    return pairs
+def _key_pairs(
+    keys_of: Callable[[Item], Set[str]], same_status: bool = True
+) -> Callable[[List[Item], "_Groups"], List[Tuple[int, int]]]:
+    """A rule pairing items that share a key (and, by default, a preprint status).
+
+    The first item (of each status) pairs with the later ones, so a key
+    shared by n items gives at most n - 1 pairs.
+    """
+
+    def pairs_for(items: List[Item], _: "_Groups") -> List[Tuple[int, int]]:
+        pairs: List[Tuple[int, int]] = []
+        for indexes in _buckets(items, keys_of).values():
+            leaders: Dict[bool, int] = {}
+            for index in indexes:
+                status = items[index].is_preprint if same_status else True
+                leader = leaders.setdefault(status, index)
+                if leader != index:
+                    pairs.append((leader, index))
+        return pairs
+
+    return pairs_for
+
+
+def _doi_keys(item: Item) -> Set[str]:
+    """The DOI, as a key."""
+    return {item.doi} if item.doi else set()
 
 
 def _title_year_keys(item: Item) -> Set[str]:
@@ -233,13 +258,20 @@ def _title_year_keys(item: Item) -> Set[str]:
     return {f"{title}|{item.data.get('year') or ''}"}
 
 
-def _title_author_pairs(items: List[Item], groups: "_Groups") -> List[Tuple[int, int]]:
-    """Pairs with the same title and first author, years at most one apart.
+def _title_author_keys(item: Item) -> Set[str]:
+    """The title + first author key, when there is a first author."""
+    if not (item.title_key and item.first_author):
+        return set()
+    return {f"{item.title_key}|{item.first_author}"}
 
-    A preprint and its published version may be further apart in years;
-    for them the same title and first author are enough to link. Only one
-    item per group, year and preprint status is compared, so a publication
-    found many times over many runs costs no more than one found once.
+
+def _title_author_pairs(items: List[Item], groups: "_Groups") -> List[Tuple[int, int]]:
+    """Pairs with the same title, first author and preprint status, years at
+    most one apart; without authors, titles of 3+ words and the same year.
+
+    Only one item per group, year and preprint status is compared, and only
+    groups still apart, so a publication found many times over many runs
+    costs no more than one found once.
     """
     by_title: Dict[Tuple[str, str], List[int]] = {}
     for index, item in enumerate(items):
@@ -270,42 +302,69 @@ def _representatives(
 
 
 def _close_years(first: Item, second: Item) -> bool:
-    """Years close enough for records with the same title and first author.
-
-    At most one apart; any years for a preprint and its published version;
-    the same year (or both unknown) when neither record has authors.
-    """
+    """Same preprint status, and years at most one apart (the same year,
+    or both unknown, when neither record has authors)."""
+    if first.is_preprint != second.is_preprint:
+        return False
     a, b = first.data.get("year"), second.data.get("year")
     if not first.first_author:
-        return a == b and first.is_preprint == second.is_preprint
-    if first.is_preprint != second.is_preprint:
-        return True
+        return a == b
     return a is not None and b is not None and abs(int(a) - int(b)) <= 1
+
+
+def _version_links(items: List[Item], groups: "_Groups") -> List[Match]:
+    """Link every preprint group to every published group it matches.
+
+    Matching keys: arXiv and other source ids, title + year, title + first
+    author (any years: a preprint often precedes its publication by more
+    than one), and the published DOI an arXiv entry names.
+    """
+    links: List[Match] = []
+    for rule, keys_of in (
+        ("source_id", Item.source_keys),
+        ("title_year", _title_year_keys),
+        ("title_author", _title_author_keys),
+    ):
+        for indexes in _buckets(items, keys_of).values():
+            links.extend(_cross_status_links(rule, indexes, items, groups))
+    links.extend(_published_doi_links(items))
+    return links
+
+
+def _cross_status_links(
+    rule: str, indexes: List[int], items: List[Item], groups: "_Groups"
+) -> List[Match]:
+    """One link per (preprint group, published group) pair in a bucket."""
+    by_status: Dict[bool, Dict[int, int]] = {True: {}, False: {}}
+    for index in indexes:
+        by_status[items[index].is_preprint].setdefault(groups.find(index), index)
+    return [
+        Match(rule, preprint, published)
+        for preprint in by_status[True].values()
+        for published in by_status[False].values()
+    ]
 
 
 def _published_doi_links(items: List[Item]) -> List[Match]:
     """Link arXiv preprints to the published versions their entries name."""
-    by_doi: Dict[str, int] = {}
+    by_doi: Dict[str, List[int]] = {}
     for index, item in enumerate(items):
         if item.doi and not item.is_preprint:
-            by_doi.setdefault(item.doi, index)
+            by_doi.setdefault(item.doi, []).append(index)
     links = []
     for index, item in enumerate(items):
         for entry in item.data.get("related") or []:
             doi = normalize_doi(str(entry.get("doi") or ""))
             if entry.get("relation") == PREPRINT_OF and doi in by_doi:
-                links.append(Match("published_doi", index, by_doi[doi]))
+                links.append(Match("published_doi", index, by_doi[doi][0]))
     return links
 
 
 PairsFor = Callable[[List[Item], _Groups], List[Tuple[int, int]]]
 _RULES: Tuple[Tuple[str, PairsFor], ...] = (
-    ("seen_before", lambda items, _: _pairs_by_key(items, Item.seen_keys)),
-    (
-        "doi",
-        lambda items, _: _pairs_by_key(items, lambda i: {i.doi} if i.doi else set()),
-    ),
-    ("source_id", lambda items, _: _pairs_by_key(items, Item.source_keys)),
-    ("title_year", lambda items, _: _pairs_by_key(items, _title_year_keys)),
+    ("seen_before", _seen_before_pairs),
+    ("doi", _key_pairs(_doi_keys, same_status=False)),
+    ("source_id", _key_pairs(Item.source_keys)),
+    ("title_year", _key_pairs(_title_year_keys)),
     ("title_author", _title_author_pairs),
 )

@@ -19,6 +19,7 @@ from papervisor.search import (
     SemanticScholarConnector,
 )
 from papervisor.search.openalex import abstract_from_index
+from papervisor.search.semantic_scholar import paper_to_record
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "search"
 DEMO_RESULTS = (
@@ -339,3 +340,14 @@ def test_publish_or_perish_missing_export(pop_csv: Optional[str]) -> None:
     ctx = context(protocol_dir=DEMO_RESULTS, pop_csv=pop_csv)
     with pytest.raises(MissingImportError):
         list(PublishOrPerishConnector().search(source_query("gscholar_pop"), ctx))
+
+
+def test_semantic_scholar_arxiv_doi_is_still_a_preprint() -> None:
+    """A paper whose only DOI is arXiv's (10.48550) is a preprint."""
+    paper = {
+        "paperId": "P",
+        "title": "T",
+        "venue": "arXiv.org",
+        "externalIds": {"ArXiv": "2101.1", "DOI": "10.48550/arXiv.2101.1"},
+    }
+    assert paper_to_record(paper).is_preprint

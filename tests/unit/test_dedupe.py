@@ -10,6 +10,7 @@ import yaml
 
 from papervisor.cli import main
 from papervisor.dedupe import DedupeError, run_dedupe
+from papervisor.dedupe.corpus import atomic_write
 from papervisor.dedupe.matching import Item, _Groups, _title_author_pairs, cluster
 from papervisor.search.records import Record
 
@@ -317,6 +318,116 @@ def test_arxiv_records_of_older_runs_are_upgraded(tmp_path: Path) -> None:
         {"relation": "preprint_of", "doi": "10.1000/j", "record_id": "doi:10.1000/j"}
     ]
     assert published["related"][0]["relation"] == "published_as"
+
+
+def test_a_preprint_found_again_never_absorbs_its_published_version(
+    tmp_path: Path,
+) -> None:
+    """seen_before needs the same preprint status and no conflicting source id."""
+    add_run(
+        tmp_path,
+        "r1",
+        [
+            rec(
+                "semantic_scholar",
+                year=2020,
+                authors=["Ana Silva"],
+                is_preprint=True,
+                source_ids={"semantic_scholar": "S1"},
+            ),
+        ],
+    )
+    dedupe(tmp_path)
+    add_run(
+        tmp_path,
+        "r2",
+        [
+            rec(
+                "semantic_scholar",
+                year=2020,
+                authors=["Ana Silva"],
+                source_ids={"semantic_scholar": "S2"},
+            ),
+        ],
+    )
+    dedupe(tmp_path)
+    preprint, published = corpus(tmp_path)
+    assert preprint["is_preprint"] and not published["is_preprint"]
+    assert preprint["related"][0]["relation"] == "preprint_of"
+
+
+def test_distinct_works_with_a_generic_title_stay_apart_across_runs(
+    tmp_path: Path,
+) -> None:
+    """Two author-less "Introduction" works (W1, W2) from one query stay two."""
+    add_run(
+        tmp_path,
+        "r1",
+        [
+            rec(
+                "openalex",
+                title="Introduction",
+                year=2020,
+                source_ids={"openalex": "W1"},
+            ),
+            rec(
+                "openalex",
+                title="Introduction",
+                year=2020,
+                source_ids={"openalex": "W2"},
+            ),
+        ],
+    )
+    dedupe(tmp_path)
+    assert len(corpus(tmp_path)) == 2
+    add_run(
+        tmp_path,
+        "r2",
+        [
+            rec(
+                "openalex",
+                title="Introduction",
+                year=2020,
+                source_ids={"openalex": "W3"},
+            )
+        ],
+    )
+    dedupe(tmp_path)
+    records = corpus(tmp_path)
+    assert [r["source_ids"]["openalex"] for r in records] == ["W1", "W2", "W3"]
+
+
+def test_a_preprint_links_to_every_matching_published_version(
+    tmp_path: Path,
+) -> None:
+    """An author-less preprint matching two published DOIs links to both."""
+    add_run(
+        tmp_path,
+        "r1",
+        [
+            rec("arxiv", doi="10.48550/arxiv.2101.5", year=2020, is_preprint=True),
+            rec("openalex", doi="10.1000/conf", year=2020),
+            rec("openalex", doi="10.1000/journal", year=2020),
+        ],
+    )
+    dedupe(tmp_path)
+    preprint = corpus(tmp_path)[0]
+    assert sorted(r["record_id"] for r in preprint["related"]) == [
+        "doi:10.1000/conf",
+        "doi:10.1000/journal",
+    ]
+
+
+def test_a_failed_write_keeps_the_previous_file(tmp_path: Path) -> None:
+    """Reports and corpus are replaced atomically."""
+    target = tmp_path / "dedupe_report.json"
+    target.write_text("previous", encoding="utf-8")
+    with pytest.raises(RuntimeError):
+        with atomic_write(target) as handle:
+            handle.write("partial")
+            raise RuntimeError("disk full")
+    assert target.read_text(encoding="utf-8") == "previous"
+    assert list(tmp_path.iterdir()) == [target]
 
 
 def test_two_preprints_with_the_same_arxiv_id_merge(tmp_path: Path) -> None:
