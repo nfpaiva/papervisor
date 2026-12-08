@@ -52,14 +52,20 @@ def _status(project_path: Path) -> Dict[str, Any]:
     return data
 
 
-def _wait_until_final(project_path: Path, timeout: float = 30.0) -> Dict[str, Any]:
-    """Wait for the background worker to leave no paper ``processing``."""
+def _wait_until_final(project_path: Path, timeout: float = 180.0) -> Dict[str, Any]:
+    """Wait for the background worker to leave no paper ``processing``.
+
+    Extracting the demo's 1.8 MB PDF takes about 2 s, but 20 s or more under
+    coverage while earlier tests' workers still run, hence the long timeout.
+    """
     deadline = time.monotonic() + timeout
     while True:
         status = _status(project_path)
         busy = [k for k, v in status.items() if v.get("status") == "processing"]
-        if not busy or time.monotonic() > deadline:
+        if not busy:
             return status
+        if time.monotonic() > deadline:
+            pytest.fail(f"papers {busy} still processing after {timeout:.0f} s")
         time.sleep(0.05)
 
 
