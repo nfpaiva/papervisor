@@ -75,6 +75,12 @@ class PoliteClient:
                 last_problem = type(exc).__name__
                 self._back_off(attempt, None)
                 continue
+            except requests.RequestException as exc:
+                # e.g. InvalidHeader, whose text holds the header (the key).
+                raise SearchError(
+                    f"request not sent ({type(exc).__name__}): check the API key "
+                    "and other settings for this source"
+                ) from None
             if response.status_code not in RETRY_STATUSES:
                 return self._checked(response, secrets)
             last_problem = f"HTTP {response.status_code}"

@@ -220,3 +220,13 @@ def test_long_retry_after_blocks_later_calls_without_requests() -> None:
     assert len(session.calls) == 1
     fake_time.now += 3600
     assert client.get("https://x").status_code == 200
+
+
+def test_invalid_request_errors_hide_their_text() -> None:
+    """A malformed header (a key with a newline) never reaches the message."""
+    error = requests.exceptions.InvalidHeader("Invalid header value b'KEY\\nX'")
+    client, session, _ = make_client([error], min_interval=0)
+    with pytest.raises(SearchError) as info:
+        client.get("https://x", headers={"x-api-key": "KEY\nX"})
+    assert "KEY" not in str(info.value) and "InvalidHeader" in str(info.value)
+    assert info.value.__cause__ is None and len(session.calls) == 1
