@@ -301,6 +301,15 @@ def test_publish_or_perish_reads_the_export() -> None:
     assert all(r.abstract != "nan" for r in page.records)
 
 
+def test_publish_or_perish_export_without_title_column(tmp_path: Path) -> None:
+    """A CSV that is not a Publish or Perish export fails the query."""
+    (tmp_path / "notes.csv").write_text("Notes\nexample\n", encoding="utf-8")
+    query = source_query("gscholar_pop")
+    ctx = context(protocol_dir=tmp_path, pop_csv="notes.csv")
+    with pytest.raises(ValueError, match="no 'Title' column"):
+        list(PublishOrPerishConnector().search(query, ctx))
+
+
 @pytest.mark.parametrize("pop_csv", [None, "results/absent.csv"])
 def test_publish_or_perish_missing_export(pop_csv: Optional[str]) -> None:
     """A missing export is reported as such, not as a failed search."""

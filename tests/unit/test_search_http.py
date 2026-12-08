@@ -167,3 +167,41 @@ def test_errors_never_contain_secrets() -> None:
     message = str(info.value)
     assert "KEY123" not in message and "HDR456" not in message
     assert "me@x.org" not in message and "invalid key ***" in message
+
+
+def test_retry_after_still_holds_after_retries_run_out() -> None:
+    """The next request (e.g. the next query) still waits out the cooldown."""
+    client, session, fake_time = make_client(
+        [FakeResponse(429, {"Retry-After": "120"}), FakeResponse(200)],
+        min_interval=1.0,
+        max_retries=0,
+    )
+    with pytest.raises(SearchError, match="HTTP 429"):
+        client.get("https://x")
+    assert fake_time.sleeps == []  # nothing waits when no request follows
+    assert client.get("https://x").status_code == 200
+    assert fake_time.sleeps == [120.0]
+
+
+def test_retry_after_as_http_date() -> None:
+    """An HTTP-date Retry-After waits until that time."""
+    date = "Wed, 09 Dec 2026 00:00:30 GMT"
+    midnight = 1796774400.0  # 2026-12-09T00:00:00Z
+    client, _, fake_time = make_client(
+        [FakeResponse(503, {"Retry-After": date}), FakeResponse(200)],
+        min_interval=0,
+        wall_clock=lambda: midnight,
+    )
+    client.get("https://x")
+    assert fake_time.sleeps == [30.0]
+
+
+def test_secret_at_the_truncation_boundary_is_redacted() -> None:
+    """The body is redacted before it is cut, so no prefix of a key leaks."""
+    key = "KEY" + "9" * 37
+    client, _, _ = make_client(
+        [FakeResponse(403, text="x" * 280 + key)], min_interval=0
+    )
+    with pytest.raises(SearchError) as info:
+        client.get("https://x", params={"api_key": key})
+    assert "KEY9" not in str(info.value)

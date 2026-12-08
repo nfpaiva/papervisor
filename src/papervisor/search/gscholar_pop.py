@@ -27,6 +27,10 @@ class PublishOrPerishConnector:
         path = export_path(context)
         loader = PublishOrPerishLoader(path.parent)
         papers = loader.load_csv(path.name, normalize_columns=False)
+        if "Title" not in papers.columns:
+            raise ValueError(
+                f"{path} has no 'Title' column: is it a Publish or Perish CSV export?"
+            )
         records = [row_to_record(row) for _, row in papers.iterrows()]
         yield Page(
             raw=path.read_bytes(),

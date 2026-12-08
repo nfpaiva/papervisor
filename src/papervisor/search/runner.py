@@ -118,11 +118,14 @@ def _new_run_dir(out_dir: Path, started: datetime) -> "tuple[str, Path]":
     runs = out_dir / "runs"
     runs.mkdir(parents=True, exist_ok=True)
     run_id, suffix = base, 1
-    while (runs / run_id).exists():
-        suffix += 1
-        run_id = f"{base}-{suffix}"
-    (runs / run_id).mkdir()
-    return run_id, runs / run_id
+    while True:
+        try:
+            (runs / run_id).mkdir()  # atomic: a concurrent run gets another name
+        except FileExistsError:
+            suffix += 1
+            run_id = f"{base}-{suffix}"
+            continue
+        return run_id, runs / run_id
 
 
 def _run_query(
