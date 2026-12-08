@@ -1,0 +1,226 @@
+[
+ {
+  "total": 225,
+  "token": "FIXTURE_TOKEN_PAGE2",
+  "data": [
+   {
+    "paperId": "00977063b1ee6071e808c85c6fef1daede89b811",
+    "externalIds": {
+     "DOI": "10.22214/ijraset.2024.60806",
+     "CorpusId": 269464315
+    },
+    "publicationVenue": {
+     "id": "100ffd12-b334-4f02-826b-8ac408e7df49",
+     "name": "International Journal for Research in Applied Science and Engineering Technology",
+     "type": "journal",
+     "alternate_names": [
+      "Int J Res Appl Sci Eng Technol"
+     ],
+     "issn": "2321-9653",
+     "url": "https://www.ijraset.com/"
+    },
+    "url": "https://www.semanticscholar.org/paper/00977063b1ee6071e808c85c6fef1daede89b811",
+    "title": "Advances in Speech Emotion Recognition and Analysis: A Review of Applied Machine Learning Methodologies",
+    "venue": "International Journal for Research in Applied Science and Engineering Technology",
+    "year": 2024,
+    "citationCount": 0,
+    "openAccessPdf": {
+     "url": "http://dx.doi.org/10.22214/ijraset.2024.60806",
+     "status": "GOLD",
+     "license": null
+    },
+    "publicationTypes": [
+     "JournalArticle",
+     "Review"
+    ],
+    "authors": [
+     {
+      "authorId": "2119320633",
+      "name": "Ankit Kumar"
+     },
+     {
+      "authorId": "51019037",
+      "name": "Kshitiz Singh"
+     },
+     {
+      "authorId": "9377691",
+      "name": "Anmol Sharma"
+     },
+     {
+      "authorId": "2287068890",
+      "name": "Sachin Gupta"
+     }
+    ],
+    "abstract": "Abstract: The most important marketing tactics in the current environment is emotion detection based on individual’s interests, allowing extensive customization to cater to the varied needs of customers. For instance, contact centers may start playing music while a caller is on the line if they are agitated. A smart car that slows down when the driver is angry or scared is another illustration.The recognition of speech emotion has become a vital task in the field of computer science department . A very important aspect of human emotional state information is speech emotion that is the source of communication between human and computer interactions . The recognition of speech emotion is currently a very hot topic in the field of machine learning and deep learning and many systems have been build and are currently working on the recognition of these speech emotions using deep learning and neural networks algorithms. In this paper, various types of models and features like Mel-frequency Cepstral Coefficients (MFCC), Modulation spectral features (MSFs), Low-Level Descriptors(LLDs) for speech emotion recognition are categorized. Ultimately, the algorithms like recurrent neural network(RNN), support vector machine(SVM) used in different models are tabulated presenting their advantages and disadvantages along with their features and efficiency."
+   },
+   {
+    "paperId": "02a39b8827d07f317510e0841ff6a6882c1bd9be",
+    "externalIds": {
+     "DOI": "10.54216/ajbor.130204",
+     "CorpusId": 284761991
+    },
+    "publicationVenue": {
+     "id": "afbea01d-b450-489a-8100-0c2c435dfaa3",
+     "name": "American Journal of Business and Operations Research",
+     "type": "journal",
+     "alternate_names": [
+      "Am J Bus Oper Res"
+     ],
+     "issn": "2692-2967"
+    },
+    "url": "https://www.semanticscholar.org/paper/02a39b8827d07f317510e0841ff6a6882c1bd9be",
+    "title": "From Data to Decisions: Integrating Speech Analytics and Machine Learning in Call Centers using AI tools",
+    "venue": "American Journal of Business and Operations Research",
+    "year": 2025,
+    "citationCount": 0,
+    "openAccessPdf": {
+     "url": "",
+     "status": "CLOSED",
+     "license": null
+    },
+    "publicationTypes": [
+     "JournalArticle"
+    ],
+    "authors": [],
+    "abstract": null
+   },
+   {
+    "paperId": "03db5f07086a4a74d5c471a4ee3624530938fc68",
+    "externalIds": {
+     "DBLP": "conf/interspeech/RanjanCK24",
+     "DOI": "10.21437/interspeech.2024-921",
+     "CorpusId": 272341101
+    },
+    "publicationVenue": {
+     "id": "af90489e-312f-4514-bea2-bcb399cb8ece",
+     "name": "Interspeech",
+     "type": "conference",
+     "alternate_names": [
+      "Conf Int Speech Commun Assoc",
+      "INTERSPEECH",
+      "Conference of the International Speech Communication Association"
+     ],
+     "issn": "2308-457X",
+     "url": "https://www.isca-speech.org/iscaweb/index.php/conferences/interspeech",
+     "alternate_urls": [
+      "http://www.isca-speech.org/"
+     ]
+    },
+    "url": "https://www.semanticscholar.org/paper/03db5f07086a4a74d5c471a4ee3624530938fc68",
+    "title": "Reinforcement Learning based Data Augmentation for Noise Robust Speech Emotion Recognition",
+    "venue": "Interspeech",
+    "year": 2024,
+    "citationCount": 9,
+    "openAccessPdf": {
+     "url": "",
+     "status": "CLOSED",
+     "license": null
+    },
+    "publicationTypes": [
+     "JournalArticle"
+    ],
+    "authors": [
+     {
+      "authorId": "9403826",
+      "name": "Sumit Ranjan"
+     },
+     {
+      "authorId": "1791335",
+      "name": "Rupayan Chakraborty"
+     },
+     {
+      "authorId": "8588415",
+      "name": "S. Kopparapu"
+     }
+    ],
+    "abstract": "Speech emotion recognition (SER) is an indispensable component of any human machine interactions, and enables building empathetic voice user interfaces. Ability to accurately recognize emotion in noisy environments is important in practical scenarios when a person is interacting with a machine or an agent as in the case of a voice based call center. In this paper, we propose reinforcement learning (RL) based data augmentation technique to enable building a robust SER system. The reward function used in RL enables picking selective noises spread over different frequency bands for data augmentation. We show that the proposed RL based augmentation technique is superior to a recently proposed random selection based technique for the noise robust SER task. We use IEMOCAP dataset with four emotion classes for validating the proposed technique. More-over, we test the noise robustness of SER system in both cross-corpus and cross-language scenarios."
+   }
+  ]
+ },
+ {
+  "total": 225,
+  "data": [
+   {
+    "paperId": "054176df4e382e904e8a8f5949c18953c1b7656e",
+    "externalIds": {
+     "DOI": "10.1109/ITC-CSCC58803.2023.10212562",
+     "CorpusId": 260933468
+    },
+    "publicationVenue": null,
+    "url": "https://www.semanticscholar.org/paper/054176df4e382e904e8a8f5949c18953c1b7656e",
+    "title": "Classifying Cybercrime and Threat on Thai Online News: A Comparison of Supervised Learning Algorithms",
+    "venue": "2023 International Technical Conference on Circuits/Systems, Computers, and Communications (ITC-CSCC)",
+    "year": 2023,
+    "citationCount": 1,
+    "openAccessPdf": {
+     "url": "",
+     "status": "CLOSED",
+     "license": null
+    },
+    "publicationTypes": [
+     "Conference"
+    ],
+    "authors": [
+     {
+      "authorId": "3452902",
+      "name": "Pongsarun Boonyopakorn"
+     },
+     {
+      "authorId": "1876317",
+      "name": "N. Wisitpongphan"
+     },
+     {
+      "authorId": "2220362576",
+      "name": "Ukid Changsan"
+     }
+    ],
+    "abstract": "Nowadays, there are many news and articles being offered on the Internet from various sources. This news can generally be classified into different domains, such as politics, entertainment, sports, technology, etc. Over the past decade, news related to cybercrime and threats were often classified into either crime or technology domains. However, contents related to such news should be alerted to all citizens as fast as possible in order to prevent further damage. Therefore, in this research paper, we aim to categorize news related to cybercrimes or threats from a pool of news of different topics. The challenge of this work is to be able to handle new types of threats such as call center scams, ransomware as well as other new threats which exploit the vulnerability of new technology/application. To tackle this problem, we have developed methods and processes to classify news into domains related to cybercrimes and threats using various Machine Learning techniques: Naive Bayes, KNN, SVM, Decision Trees, Random Forest, and Gradient Boosting. Using the dataset of 5,000 news articles, which consists of 3,500 general news and 1,500 cybercrime related news, the best technique that did the best in categorizing cybercrime related news is SVM, with an accuracy of 93.66% and a cross-validation accuracy of 92.34%. The second best technique is Random Forest with an accuracy of 92.46% and a cross-validation accuracy of 92.25%."
+   },
+   {
+    "paperId": "067b746cac2184221eb264492ae5c2683b0c9807",
+    "externalIds": {
+     "DOI": "10.1049/icp.2025.1810",
+     "CorpusId": 282115482
+    },
+    "publicationVenue": null,
+    "url": "https://www.semanticscholar.org/paper/067b746cac2184221eb264492ae5c2683b0c9807",
+    "title": "E-REDES implements machine learning-based call volume forecasting in order to enhance contact center efficiency",
+    "venue": "IET Conference Proceedings",
+    "year": 2025,
+    "citationCount": 0,
+    "openAccessPdf": {
+     "url": "",
+     "status": null,
+     "license": null
+    },
+    "publicationTypes": [
+     "JournalArticle",
+     "Conference"
+    ],
+    "authors": [
+     {
+      "authorId": "144189581",
+      "name": "J. C. Gonçalves"
+     },
+     {
+      "authorId": "49907747",
+      "name": "Nuno Silva"
+     },
+     {
+      "authorId": "123475612",
+      "name": "M. Queiroz"
+     },
+     {
+      "authorId": "144693559",
+      "name": "J. Martins"
+     },
+     {
+      "authorId": "95150373",
+      "name": "A. Delfino"
+     }
+    ],
+    "abstract": null
+   }
+  ]
+ }
+]

@@ -1,0 +1,268 @@
+"""Connectors against responses recorded from the live APIs (no network)."""
+
+import json
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import pytest
+
+from papervisor.protocol import parse_protocol
+from papervisor.protocol.queries import SourceQuery, build_source_queries
+from papervisor.search import (
+    ArxivConnector,
+    MissingImportError,
+    OpenAlexConnector,
+    PoliteClient,
+    PublishOrPerishConnector,
+    SearchContext,
+    SemanticScholarConnector,
+)
+from papervisor.search.openalex import abstract_from_index
+
+FIXTURES = Path(__file__).parent.parent / "fixtures" / "search"
+DEMO_RESULTS = (
+    Path(__file__).parent.parent.parent
+    / "data/literature_reviews/demo_contact_center_ai"
+)
+
+
+class FakeResponse:
+    """A canned HTTP 200 response."""
+
+    def __init__(self, body: Any) -> None:
+        self.status_code = 200
+        self.headers: Dict[str, str] = {}
+        self._body = body
+        self.content = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.text = self.content.decode("utf-8")
+
+    def json(self) -> Any:
+        return self._body
+
+
+class FakeSession:
+    """Serves canned bodies in order and records every request."""
+
+    def __init__(self, bodies: List[Any]) -> None:
+        self.bodies = list(bodies)
+        self.calls: List[Dict[str, Any]] = []
+
+    def get(self, url: str, **kwargs: Any) -> FakeResponse:
+        params = dict(kwargs.get("params") or {})  # callers reuse the dict
+        self.calls.append({"url": url, **kwargs, "params": params})
+        return FakeResponse(self.bodies.pop(0))
+
+
+def client_for(bodies: List[Any]) -> "tuple[PoliteClient, FakeSession]":
+    """A PoliteClient that never sleeps, over a fake session."""
+    session = FakeSession(bodies)
+    client = PoliteClient(min_interval=0, session=session, sleep=lambda s: None)
+    return client, session
+
+
+def source_query(source: str, max_results: int = 100, **protocol: Any) -> SourceQuery:
+    """Build the SourceQuery a small protocol generates for ``source``."""
+    data: Dict[str, Any] = {
+        "id": "t",
+        "version": "1",
+        "sources": [source],
+        "blocks": {"a": ["call center", "contact center"], "b": ["machine learning"]},
+        "queries": {"q1": {"blocks": ["a", "b"]}},
+        "max_results_per_query": max_results,
+        **protocol,
+    }
+    return build_source_queries(parse_protocol(data))[0]
+
+
+def context(env: Optional[Dict[str, str]] = None, **kwargs: Any) -> SearchContext:
+    """A SearchContext with the given environment."""
+    return SearchContext(env=env or {}, **kwargs)
+
+
+# --- OpenAlex -----------------------------------------------------------------
+
+
+def openalex_pages() -> List[Dict[str, Any]]:
+    """The two recorded OpenAlex pages."""
+    pages: List[Dict[str, Any]] = json.loads(
+        (FIXTURES / "openalex_pages.json").read_text(encoding="utf-8")
+    )
+    return pages
+
+
+def test_openalex_without_key_pages_by_number() -> None:
+    """Without a key, page numbers are used (cursor paging needs a key)."""
+    client, session = client_for(openalex_pages())
+    query = source_query("openalex", max_results=6, year_from=2015, language="en")
+    pages = list(OpenAlexConnector(client).search(query, context()))
+    assert len(pages) == 2
+    first, second = session.calls
+    assert first["params"]["page"] == 1 and second["params"]["page"] == 2
+    assert "cursor" not in first["params"] and "api_key" not in first["params"]
+    assert first["params"]["filter"].startswith(
+        'title_and_abstract.search:("call center" OR "contact center")'
+    )
+    assert first["params"]["per-page"] == 6
+    assert pages[0].total_available == 278
+
+
+def test_openalex_with_key_uses_cursor_and_hides_key(monkeypatch: Any) -> None:
+    """With a key, cursor paging is used; the key never reaches the run record."""
+    bodies = openalex_pages()
+    bodies[0]["meta"]["next_cursor"] = "NEXT"
+    bodies[1]["meta"]["next_cursor"] = None
+    client, session = client_for(bodies)
+    env = {"OPENALEX_API_KEY": "secret", "PAPERVISOR_CONTACT_EMAIL": "a@b.c"}
+    pages = list(
+        OpenAlexConnector(client).search(source_query("openalex"), context(env))
+    )
+    assert [c["params"]["cursor"] for c in session.calls] == ["*", "NEXT"]
+    assert all(c["params"]["api_key"] == "secret" for c in session.calls)
+    assert session.calls[0]["params"]["mailto"] == "a@b.c"
+    assert all("api_key" not in p.request and "mailto" not in p.request for p in pages)
+
+
+def test_openalex_record_mapping() -> None:
+    """A recorded work maps to the contract's fields."""
+    client, _ = client_for(openalex_pages()[:1])
+    page = next(
+        OpenAlexConnector(client).search(source_query("openalex", 3), context())
+    )
+    record = page.records[1]
+    assert record.doi == "10.1007/978-3-030-04726-9_19"
+    assert record.record_id == "doi:10.1007/978-3-030-04726-9_19"
+    assert record.title == "Predicting Call Center Performance with Machine Learning"
+    assert record.authors[0] == "Siqiao Li"
+    assert record.year == 2018
+    assert record.venue_type == "book series"
+    assert record.abstract is None  # closed Springer chapter: no abstract
+    with_abstract = [r for r in page.records if r.abstract]
+    assert with_abstract and all(len(r.abstract.split()) > 20 for r in with_abstract)
+    assert record.source_ids["openalex"].startswith("W")
+    assert record.is_preprint is False
+    oa = page.records[2]
+    assert oa.oa_pdf_url and oa.oa_pdf_url.endswith(".pdf")
+
+
+def test_openalex_abstract_from_inverted_index() -> None:
+    """Words are put back in position order."""
+    assert abstract_from_index({"world": [1], "hello": [0, 2]}) == "hello world hello"
+    assert abstract_from_index(None) is None
+
+
+# --- Semantic Scholar ------------------------------------------------------------
+
+
+def s2_pages() -> List[Dict[str, Any]]:
+    """The two recorded Semantic Scholar pages (page 1 has a token)."""
+    pages: List[Dict[str, Any]] = json.loads(
+        (FIXTURES / "s2_pages.json").read_text(encoding="utf-8")
+    )
+    return pages
+
+
+def test_semantic_scholar_follows_token_and_sends_key() -> None:
+    """The bulk token is followed; the key goes in the x-api-key header."""
+    client, session = client_for(s2_pages())
+    query = source_query("semantic_scholar", year_from=2015, year_to=2025)
+    env = {"SEMANTIC_SCHOLAR_API_KEY": "k"}
+    pages = list(SemanticScholarConnector(client).search(query, context(env)))
+    assert [len(p.records) for p in pages] == [3, 2]
+    first, second = session.calls
+    assert first["params"]["query"] == (
+        '("call center" | "contact center") + "machine learning"'
+    )
+    assert first["params"]["year"] == "2015-2025"
+    assert second["params"]["token"] == "FIXTURE_TOKEN_PAGE2"
+    assert first["headers"]["x-api-key"] == "k"
+    assert pages[0].total_available == 225
+
+
+def test_semantic_scholar_stops_at_max_results() -> None:
+    """No further page is requested once max_results is reached."""
+    client, session = client_for(s2_pages())
+    query = source_query("semantic_scholar", max_results=3)
+    list(SemanticScholarConnector(client).search(query, context()))
+    assert len(session.calls) == 1
+
+
+def test_semantic_scholar_record_mapping() -> None:
+    """A recorded paper maps to the contract's fields."""
+    client, _ = client_for(s2_pages()[:1])
+    page = next(
+        SemanticScholarConnector(client).search(
+            source_query("semantic_scholar", 3), context()
+        )
+    )
+    record = page.records[0]
+    assert record.doi == "10.22214/ijraset.2024.60806"
+    assert record.venue_type == "journal"
+    assert record.authors[:2] == ["Ankit Kumar", "Kshitiz Singh"]
+    assert record.source_ids["semantic_scholar"]
+    assert record.oa_pdf_url == "http://dx.doi.org/10.22214/ijraset.2024.60806"
+    assert page.records[1].oa_pdf_url is None  # empty openAccessPdf url
+
+
+# --- arXiv ------------------------------------------------------------------------
+
+
+def arxiv_pages() -> List[bytes]:
+    """The two recorded arXiv slices (3 entries each, 88 in total)."""
+    return [(FIXTURES / f"arxiv_page{i}.xml").read_bytes() for i in (1, 2)]
+
+
+def test_arxiv_slices_and_parses_entries() -> None:
+    """Slices advance by the entries received; dates are in the query."""
+    client, session = client_for(arxiv_pages())
+    query = source_query("arxiv", max_results=6, year_from=2015, year_to=2025)
+    pages = list(ArxivConnector(client).search(query, context()))
+    assert [c["params"]["start"] for c in session.calls] == [0, 3]
+    assert session.calls[0]["params"]["search_query"].endswith(
+        "AND submittedDate:[201501010000 TO 202512312359]"
+    )
+    assert pages[0].total_available == 88
+    assert pages[0].raw_ext == "xml" and pages[0].raw == arxiv_pages()[0]
+    record = pages[0].records[0]
+    assert record.is_preprint and record.venue_type == "repository"
+    assert record.source_ids["arxiv"] and "v" not in record.source_ids["arxiv"][-2:]
+    assert record.oa_pdf_url and "/pdf/" in record.oa_pdf_url
+    assert record.url and "/abs/" in record.url
+    assert record.year and 2015 <= record.year <= 2025
+    assert record.authors
+
+
+def test_arxiv_entry_with_published_doi() -> None:
+    """An entry's arxiv:doi (the published version) becomes the record's DOI."""
+    client, _ = client_for(arxiv_pages()[:1])
+    records = [
+        r
+        for p in ArxivConnector(client).search(source_query("arxiv", 3), context())
+        for r in p.records
+    ]
+    assert any(r.doi == "10.1007/978-3-031-34111-3_19" for r in records)
+
+
+# --- Publish or Perish import -----------------------------------------------------
+
+
+def test_publish_or_perish_reads_the_export() -> None:
+    """The demo project's q1 export becomes records, keeping the raw CSV."""
+    query = source_query("gscholar_pop")
+    ctx = context(protocol_dir=DEMO_RESULTS, pop_csv="results/q1.csv")
+    page = next(PublishOrPerishConnector().search(query, ctx))
+    assert page.raw_ext == "csv"
+    assert page.raw == (DEMO_RESULTS / "results" / "q1.csv").read_bytes()
+    first = page.records[0]
+    assert first.title == "Predicting call center performance with machine learning"
+    assert first.authors == ["S Li", "Q Wang", "G Koole"]
+    assert first.doi == "10.1007/978-3-030-04726-9_19"
+    assert first.cited_by_count == 10 and first.year == 2018
+    assert all(r.abstract != "nan" for r in page.records)
+
+
+@pytest.mark.parametrize("pop_csv", [None, "results/absent.csv"])
+def test_publish_or_perish_missing_export(pop_csv: Optional[str]) -> None:
+    """A missing export is reported as such, not as a failed search."""
+    ctx = context(protocol_dir=DEMO_RESULTS, pop_csv=pop_csv)
+    with pytest.raises(MissingImportError):
+        list(PublishOrPerishConnector().search(source_query("gscholar_pop"), ctx))

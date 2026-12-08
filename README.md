@@ -77,7 +77,27 @@ papervisor protocol validate --protocol path/to/protocol.yaml
 papervisor protocol queries --protocol path/to/protocol.yaml
 ```
 
-Terms in a block are OR-ed and the blocks of a query are AND-ed, written in each source's own syntax (OpenAlex, Semantic Scholar, arXiv, Publish or Perish). Constraints a source cannot apply, such as language on Semantic Scholar and arXiv, are listed as "not applied". Existing `search_queries.yaml` files are accepted too, with their query strings kept as-is. Running the searches comes next ([#32](https://github.com/nfpaiva/papervisor/issues/32)).
+Terms in a block are OR-ed and the blocks of a query are AND-ed, written in each source's own syntax (OpenAlex, Semantic Scholar, arXiv, Publish or Perish). Constraints a source cannot apply, such as language on Semantic Scholar and arXiv, are listed as "not applied". Existing `search_queries.yaml` files are accepted too, with their query strings kept as-is.
+
+#### Running the searches
+
+```bash
+# Run every query on every source in the protocol (--source to limit, --dry-run to only print the plan)
+papervisor search --protocol path/to/protocol.yaml --out ~/reviews/my_review
+```
+
+Each run goes to a new `runs/{timestamp}/` folder under `--out`: the raw responses of every page (`{source}/{query}/page_NNN.json` or `.xml`), the mapped `records.jsonl` per query, and `run.json` with the protocol, the exact queries and parameters sent, counts and any errors. A failing source is recorded and the run carries on; the command then exits with status 1. Keep `--out` outside the repository.
+
+| Source | Access | Notes |
+|---|---|---|
+| OpenAlex | `OPENALEX_API_KEY` (free key, recommended) | Searches **title and abstract** (`title_and_abstract.search`), not full text. Without a key: a small daily budget per IP and at most 10,000 results per query. |
+| Semantic Scholar | `SEMANTIC_SCHOLAR_API_KEY` (optional) | Bulk search, up to 1,000 per request. Without a key requests are often throttled (HTTP 429) and retried. |
+| arXiv | none | One request every 3 seconds, as arXiv asks. |
+| Publish or Perish (`gscholar_pop`) | none | Google Scholar has no API: export each query from Publish or Perish to CSV and point the query's `pop_csv` at it (relative to the protocol file). Queries without an export are reported as `missing_import`. |
+
+API keys are read from the environment only and are never written to `run.json`. `PAPERVISOR_CONTACT_EMAIL`, if set, is sent to OpenAlex as `mailto` and is not recorded either. See [.env.example](.env.example).
+
+Merging the runs into a deduplicated corpus comes next ([#33](https://github.com/nfpaiva/papervisor/issues/33)).
 
 ---
 

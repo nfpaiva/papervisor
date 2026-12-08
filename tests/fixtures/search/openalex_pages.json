@@ -1,0 +1,3719 @@
+[
+ {
+  "meta": {
+   "count": 278,
+   "db_response_time_ms": 60,
+   "page": 1,
+   "per_page": 3,
+   "groups_count": null,
+   "cost_usd": 0.001
+  },
+  "results": [
+   {
+    "id": "https://openalex.org/W3128309356",
+    "doi": "https://doi.org/10.34626/0111-jv06",
+    "display_name": "Optimizing call-center operations with Reinforcement Learning",
+    "publication_year": 2020,
+    "authorships": [
+     {
+      "author_position": "first",
+      "author": {
+       "id": "https://openalex.org/A5072638734",
+       "display_name": "Cátia Sofia Coutinho Correia",
+       "type": null,
+       "orcid": null,
+       "observed_orcids": []
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I182534213",
+        "display_name": "Universidade do Porto",
+        "ror": "https://ror.org/043pwc612",
+        "country_code": "PT",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I182534213"
+        ]
+       }
+      ],
+      "countries": [
+       "PT"
+      ],
+      "is_corresponding": true,
+      "contributor_roles": [],
+      "raw_author_name": "Correia, Cátia Sofia Coutinho",
+      "raw_affiliation_strings": [
+       "Universidade do Porto"
+      ],
+      "raw_orcid": null,
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Universidade do Porto",
+        "institution_ids": [
+         "https://openalex.org/I182534213"
+        ]
+       }
+      ]
+     }
+    ],
+    "primary_location": {
+     "id": "pmh:oai:repositorio-aberto.up.pt:10216/131969",
+     "doi": null,
+     "is_oa": true,
+     "landing_page_url": "https://hdl.handle.net/10216/131969",
+     "pdf_url": "https://repositorio-aberto.up.pt/bitstream/10216/131969/2/441318.pdf",
+     "source": {
+      "id": "https://openalex.org/S4306402433",
+      "display_name": "Portuguese National Funding Agency for Science, Research and Technology (RCAAP Project by FCT)",
+      "issn_l": null,
+      "issn": null,
+      "is_oa": false,
+      "is_in_doaj": false,
+      "is_core": false,
+      "is_suspected_hijacked": false,
+      "listed_in": [],
+      "host_organization": null,
+      "host_organization_name": null,
+      "host_organization_lineage": [],
+      "host_organization_lineage_names": [],
+      "type": "repository"
+     },
+     "license": "other-oa",
+     "license_id": "https://openalex.org/licenses/other-oa",
+     "version": "submittedVersion",
+     "is_accepted": false,
+     "is_published": false,
+     "raw_source_name": null,
+     "raw_type": "master thesis"
+    },
+    "best_oa_location": {
+     "id": "pmh:oai:repositorio-aberto.up.pt:10216/131969",
+     "doi": null,
+     "is_oa": true,
+     "landing_page_url": "https://hdl.handle.net/10216/131969",
+     "pdf_url": "https://repositorio-aberto.up.pt/bitstream/10216/131969/2/441318.pdf",
+     "source": {
+      "id": "https://openalex.org/S4306402433",
+      "display_name": "Portuguese National Funding Agency for Science, Research and Technology (RCAAP Project by FCT)",
+      "issn_l": null,
+      "issn": null,
+      "is_oa": false,
+      "is_in_doaj": false,
+      "is_core": false,
+      "is_suspected_hijacked": false,
+      "listed_in": [],
+      "host_organization": null,
+      "host_organization_name": null,
+      "host_organization_lineage": [],
+      "host_organization_lineage_names": [],
+      "type": "repository"
+     },
+     "license": "other-oa",
+     "license_id": "https://openalex.org/licenses/other-oa",
+     "version": "submittedVersion",
+     "is_accepted": false,
+     "is_published": false,
+     "raw_source_name": null,
+     "raw_type": "master thesis"
+    },
+    "open_access": {
+     "is_oa": true,
+     "oa_status": "green",
+     "oa_url": "https://repositorio-aberto.up.pt/bitstream/10216/131969/2/441318.pdf",
+     "any_repository_has_fulltext": true
+    },
+    "cited_by_count": 1,
+    "type": "dissertation",
+    "abstract_inverted_index": {
+     "In": [
+      0
+     ],
+     "a": [
+      1,
+      11,
+      20,
+      42,
+      173,
+      226,
+      231
+     ],
+     "competitive": [
+      2
+     ],
+     "market": [
+      3
+     ],
+     "such": [
+      4,
+      157,
+      234
+     ],
+     "as": [
+      5,
+      19,
+      48
+     ],
+     "the": [
+      6,
+      57,
+      61,
+      68,
+      104,
+      112,
+      127,
+      164,
+      168,
+      206
+     ],
+     "present,": [
+      7
+     ],
+     "customer": [
+      8,
+      46,
+      110
+     ],
+     "satisfaction": [
+      9
+     ],
+     "is": [
+      10,
+      64,
+      83,
+      90,
+      111,
+      134,
+      150,
+      196,
+      199,
+      210
+     ],
+     "critical": [
+      12
+     ],
+     "factor": [
+      13
+     ],
+     "of": [
+      14,
+      56,
+      129,
+      145,
+      166
+     ],
+     "difference": [
+      15,
+      204
+     ],
+     "and": [
+      16,
+      81,
+      147,
+      189
+     ],
+     "progressively": [
+      17
+     ],
+     "appears": [
+      18
+     ],
+     "decisive": [
+      21
+     ],
+     "business": [
+      22,
+      86
+     ],
+     "strategy": [
+      23
+     ],
+     "element.": [
+      24
+     ],
+     "Organizations": [
+      25
+     ],
+     "that": [
+      26,
+      137,
+      152,
+      197
+     ],
+     "have": [
+      27,
+      32
+     ],
+     "satisfied": [
+      28
+     ],
+     "customers": [
+      29
+     ],
+     "tend": [
+      30
+     ],
+     "to": [
+      31,
+      92,
+      107,
+      125,
+      162,
+      171,
+      184,
+      223
+     ],
+     "more": [
+      33,
+      37,
+      101,
+      227
+     ],
+     "clients": [
+      34
+     ],
+     "and,": [
+      35,
+      214
+     ],
+     "consequently,": [
+      36
+     ],
+     "profit.": [
+      38
+     ],
+     "Call": [
+      39
+     ],
+     "centers": [
+      40,
+      63,
+      120
+     ],
+     "play": [
+      41
+     ],
+     "fundamental": [
+      43
+     ],
+     "role": [
+      44
+     ],
+     "in": [
+      45,
+      141
+     ],
+     "satisfaction,": [
+      47,
+      80
+     ],
+     "they": [
+      49
+     ],
+     "allow": [
+      50
+     ],
+     "direct": [
+      51
+     ],
+     "contact": [
+      52,
+      108,
+      172
+     ],
+     "with": [
+      53,
+      116
+     ],
+     "clients.": [
+      54,
+      71
+     ],
+     "One": [
+      55
+     ],
+     "tasks": [
+      58
+     ],
+     "performed": [
+      59
+     ],
+     "by": [
+      60
+     ],
+     "call": [
+      62,
+      119
+     ],
+     "outbound": [
+      65
+     ],
+     "operations,": [
+      66
+     ],
+     "where": [
+      67
+     ],
+     "company": [
+      69
+     ],
+     "calls": [
+      70,
+      74,
+      124
+     ],
+     "Making": [
+      72
+     ],
+     "these": [
+      73,
+      95
+     ],
+     "without": [
+      75
+     ],
+     "any": [
+      76
+     ],
+     "knowledge": [
+      77
+     ],
+     "can": [
+      78,
+      97
+     ],
+     "impair": [
+      79
+     ],
+     "it": [
+      82,
+      89,
+      149
+     ],
+     "an": [
+      84,
+      135,
+      211
+     ],
+     "inadequate": [
+      85
+     ],
+     "strategy,": [
+      87
+     ],
+     "so": [
+      88
+     ],
+     "essential": [
+      91
+     ],
+     "know": [
+      93
+     ],
+     "how": [
+      94
+     ],
+     "operations": [
+      96
+     ],
+     "be": [
+      98,
+      154,
+      221
+     ],
+     "carried": [
+      99,
+      182
+     ],
+     "out": [
+      100,
+      183
+     ],
+     "efficiently.": [
+      102
+     ],
+     "Knowing": [
+      103
+     ],
+     "best": [
+      105,
+      169
+     ],
+     "time": [
+      106,
+      170
+     ],
+     "each": [
+      109
+     ],
+     "right": [
+      113
+     ],
+     "approach": [
+      114
+     ],
+     "because,": [
+      115
+     ],
+     "this": [
+      117,
+      143,
+      159
+     ],
+     "knowledge,": [
+      118
+     ],
+     "may": [
+      121
+     ],
+     "prioritize": [
+      122
+     ],
+     "their": [
+      123
+     ],
+     "maximize": [
+      126
+     ],
+     "number": [
+      128
+     ],
+     "answered": [
+      130
+     ],
+     "calls.": [
+      131
+     ],
+     "Reinforcement": [
+      132
+     ],
+     "learning": [
+      133,
+      178,
+      187,
+      218
+     ],
+     "area": [
+      136
+     ],
+     "has": [
+      138
+     ],
+     "many": [
+      139
+     ],
+     "successes": [
+      140
+     ],
+     "optimizing": [
+      142
+     ],
+     "type": [
+      144
+     ],
+     "problems,": [
+      146
+     ],
+     "therefore": [
+      148
+     ],
+     "something": [
+      151
+     ],
+     "must": [
+      153
+     ],
+     "experimented.": [
+      155
+     ],
+     "For": [
+      156
+     ],
+     "reason,": [
+      158
+     ],
+     "thesis": [
+      160
+     ],
+     "aims": [
+      161
+     ],
+     "solve": [
+      163
+     ],
+     "problem": [
+      165
+     ],
+     "estimating": [
+      167
+     ],
+     "company's": [
+      174
+     ],
+     "customers,": [
+      175
+     ],
+     "using": [
+      176
+     ],
+     "reinforcement": [
+      177,
+      186,
+      217
+     ],
+     "techniques.": [
+      179
+     ],
+     "Experiments": [
+      180
+     ],
+     "were": [
+      181
+     ],
+     "compare": [
+      185
+     ],
+     "solutions": [
+      188
+     ],
+     "supervised": [
+      190
+     ],
+     "learning-based": [
+      191
+     ],
+     "solutions.": [
+      192
+     ],
+     "The": [
+      193
+     ],
+     "conclusion": [
+      194
+     ],
+     "reached": [
+      195
+     ],
+     "there": [
+      198
+     ],
+     "no": [
+      200
+     ],
+     "considerable": [
+      201
+     ],
+     "or": [
+      202
+     ],
+     "notable": [
+      203
+     ],
+     "between": [
+      205,
+      233
+     ],
+     "two": [
+      207
+     ],
+     "approaches.": [
+      208,
+      235
+     ],
+     "This": [
+      209
+     ],
+     "introductory": [
+      212
+     ],
+     "work": [
+      213
+     ],
+     "therefore,": [
+      215
+     ],
+     "other": [
+      216
+     ],
+     "methods": [
+      219
+     ],
+     "should": [
+      220
+     ],
+     "explored": [
+      222
+     ],
+     "arrive": [
+      224
+     ],
+     "at": [
+      225
+     ],
+     "global": [
+      228
+     ],
+     "comparison": [
+      229,
+      232
+     ],
+     "concerning": [
+      230
+     ]
+    },
+    "language": "en"
+   },
+   {
+    "id": "https://openalex.org/W2907307195",
+    "doi": "https://doi.org/10.1007/978-3-030-04726-9_19",
+    "display_name": "Predicting Call Center Performance with Machine Learning",
+    "publication_year": 2018,
+    "authorships": [
+     {
+      "author_position": "first",
+      "author": {
+       "id": "https://openalex.org/A5041557937",
+       "display_name": "Siqiao Li",
+       "type": null,
+       "orcid": "https://orcid.org/0000-0002-4576-8342",
+       "observed_orcids": [
+        "https://orcid.org/0000-0002-4576-8342"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I865915315",
+        "display_name": "Vrije Universiteit Amsterdam",
+        "ror": "https://ror.org/008xxew50",
+        "country_code": "NL",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I865915315"
+        ]
+       }
+      ],
+      "countries": [
+       "NL"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [],
+      "raw_author_name": "Siqiao Li",
+      "raw_affiliation_strings": [
+       "Department of Mathematics, Vrije Universiteit Amsterdam, 1083 HV, Amsterdam, The Netherlands"
+      ],
+      "raw_orcid": null,
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Department of Mathematics, Vrije Universiteit Amsterdam, 1083 HV, Amsterdam, The Netherlands",
+        "institution_ids": [
+         "https://openalex.org/I865915315"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "middle",
+      "author": {
+       "id": "https://openalex.org/A5103074664",
+       "display_name": "Qingchen Wang",
+       "type": null,
+       "orcid": "https://orcid.org/0009-0004-0836-7947",
+       "observed_orcids": [
+        "https://orcid.org/0009-0004-0836-7947"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I865915315",
+        "display_name": "Vrije Universiteit Amsterdam",
+        "ror": "https://ror.org/008xxew50",
+        "country_code": "NL",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I865915315"
+        ]
+       }
+      ],
+      "countries": [
+       "NL"
+      ],
+      "is_corresponding": true,
+      "contributor_roles": [],
+      "raw_author_name": "Qingchen Wang",
+      "raw_affiliation_strings": [
+       "Amsterdam Business School, Plantage Muidergracht 12, 1018 TV, Amsterdam, The Netherlands",
+       "Department of Mathematics, Vrije Universiteit Amsterdam, 1083 HV, Amsterdam, The Netherlands"
+      ],
+      "raw_orcid": null,
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Amsterdam Business School, Plantage Muidergracht 12, 1018 TV, Amsterdam, The Netherlands",
+        "institution_ids": []
+       },
+       {
+        "raw_affiliation_string": "Department of Mathematics, Vrije Universiteit Amsterdam, 1083 HV, Amsterdam, The Netherlands",
+        "institution_ids": [
+         "https://openalex.org/I865915315"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "last",
+      "author": {
+       "id": "https://openalex.org/A5026879445",
+       "display_name": "Ger M. Koole",
+       "type": null,
+       "orcid": "https://orcid.org/0000-0003-1776-8369",
+       "observed_orcids": [
+        "https://orcid.org/0000-0003-1776-8369"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I865915315",
+        "display_name": "Vrije Universiteit Amsterdam",
+        "ror": "https://ror.org/008xxew50",
+        "country_code": "NL",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I865915315"
+        ]
+       }
+      ],
+      "countries": [
+       "NL"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [],
+      "raw_author_name": "Ger Koole",
+      "raw_affiliation_strings": [
+       "Department of Mathematics, Vrije Universiteit Amsterdam, 1083 HV, Amsterdam, The Netherlands"
+      ],
+      "raw_orcid": null,
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Department of Mathematics, Vrije Universiteit Amsterdam, 1083 HV, Amsterdam, The Netherlands",
+        "institution_ids": [
+         "https://openalex.org/I865915315"
+        ]
+       }
+      ]
+     }
+    ],
+    "primary_location": {
+     "id": "doi:10.1007/978-3-030-04726-9_19",
+     "doi": "https://doi.org/10.1007/978-3-030-04726-9_19",
+     "is_oa": false,
+     "landing_page_url": "https://doi.org/10.1007/978-3-030-04726-9_19",
+     "pdf_url": null,
+     "source": {
+      "id": "https://openalex.org/S4210210199",
+      "display_name": "Springer proceedings in business and economics",
+      "issn_l": "2198-7246",
+      "issn": [
+       "2198-7246",
+       "2198-7254"
+      ],
+      "is_oa": false,
+      "is_in_doaj": false,
+      "is_core": true,
+      "is_suspected_hijacked": false,
+      "listed_in": [
+       "cwts-core",
+       "norway-1"
+      ],
+      "host_organization": "https://openalex.org/P4310319972",
+      "host_organization_name": "Springer International Publishing",
+      "host_organization_lineage": [
+       "https://openalex.org/P4310319972",
+       "https://openalex.org/P4310319965"
+      ],
+      "host_organization_lineage_names": [
+       "Springer International Publishing",
+       "Springer Nature"
+      ],
+      "type": "book series"
+     },
+     "license": null,
+     "license_id": null,
+     "version": "publishedVersion",
+     "is_accepted": true,
+     "is_published": true,
+     "raw_source_name": "Springer Proceedings in Business and Economics",
+     "raw_type": "book-chapter"
+    },
+    "best_oa_location": null,
+    "open_access": {
+     "is_oa": false,
+     "oa_status": "closed",
+     "oa_url": null,
+     "any_repository_has_fulltext": false
+    },
+    "cited_by_count": 11,
+    "type": "conference-paper",
+    "abstract_inverted_index": null,
+    "language": "en"
+   },
+   {
+    "id": "https://openalex.org/W4226257004",
+    "doi": "https://doi.org/10.1109/access.2022.3160452",
+    "display_name": "Adaptive Call Center Workforce Management With Deep Neural Network and Reinforcement Learning",
+    "publication_year": 2022,
+    "authorships": [
+     {
+      "author_position": "first",
+      "author": {
+       "id": "https://openalex.org/A5022390828",
+       "display_name": "Wuttipong Kumwilaisak",
+       "type": null,
+       "orcid": "https://orcid.org/0000-0002-2957-6084",
+       "observed_orcids": [
+        "https://orcid.org/0000-0002-2957-6084"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I60837268",
+        "display_name": "King Mongkut's University of Technology Thonburi",
+        "ror": "https://ror.org/0057ax056",
+        "country_code": "TH",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I60837268"
+        ]
+       }
+      ],
+      "countries": [
+       "TH"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [],
+      "raw_author_name": "Wuttipong Kumwilaisak",
+      "raw_affiliation_strings": [
+       "Department of Electronics and Telecommunication Engineering, King Mongkut’s University of Technology Thonburi, Bangkok, Thailand",
+       "s University of Technology Thonburi, Bangkok, Thailand"
+      ],
+      "raw_orcid": "https://orcid.org/0000-0002-2957-6084",
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Department of Electronics and Telecommunication Engineering, King Mongkut’s University of Technology Thonburi, Bangkok, Thailand",
+        "institution_ids": [
+         "https://openalex.org/I60837268"
+        ]
+       },
+       {
+        "raw_affiliation_string": "s University of Technology Thonburi, Bangkok, Thailand",
+        "institution_ids": [
+         "https://openalex.org/I60837268"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "middle",
+      "author": {
+       "id": "https://openalex.org/A5076927597",
+       "display_name": "Saravut Phikulngoen",
+       "type": null,
+       "orcid": null,
+       "observed_orcids": []
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I60837268",
+        "display_name": "King Mongkut's University of Technology Thonburi",
+        "ror": "https://ror.org/0057ax056",
+        "country_code": "TH",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I60837268"
+        ]
+       }
+      ],
+      "countries": [
+       "TH"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [],
+      "raw_author_name": "Saravut Phikulngoen",
+      "raw_affiliation_strings": [
+       "Department of Electronics and Telecommunication Engineering, King Mongkut’s University of Technology Thonburi, Bangkok, Thailand",
+       "s University of Technology Thonburi, Bangkok, Thailand"
+      ],
+      "raw_orcid": null,
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Department of Electronics and Telecommunication Engineering, King Mongkut’s University of Technology Thonburi, Bangkok, Thailand",
+        "institution_ids": [
+         "https://openalex.org/I60837268"
+        ]
+       },
+       {
+        "raw_affiliation_string": "s University of Technology Thonburi, Bangkok, Thailand",
+        "institution_ids": [
+         "https://openalex.org/I60837268"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "middle",
+      "author": {
+       "id": "https://openalex.org/A5074140488",
+       "display_name": "Jitpinun Piriyataravet",
+       "type": null,
+       "orcid": null,
+       "observed_orcids": []
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I60837268",
+        "display_name": "King Mongkut's University of Technology Thonburi",
+        "ror": "https://ror.org/0057ax056",
+        "country_code": "TH",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I60837268"
+        ]
+       }
+      ],
+      "countries": [
+       "TH"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [],
+      "raw_author_name": "Jitpinun Piriyataravet",
+      "raw_affiliation_strings": [
+       "Department of Electronics and Telecommunication Engineering, King Mongkut’s University of Technology Thonburi, Bangkok, Thailand",
+       "s University of Technology Thonburi, Bangkok, Thailand"
+      ],
+      "raw_orcid": null,
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Department of Electronics and Telecommunication Engineering, King Mongkut’s University of Technology Thonburi, Bangkok, Thailand",
+        "institution_ids": [
+         "https://openalex.org/I60837268"
+        ]
+       },
+       {
+        "raw_affiliation_string": "s University of Technology Thonburi, Bangkok, Thailand",
+        "institution_ids": [
+         "https://openalex.org/I60837268"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "middle",
+      "author": {
+       "id": "https://openalex.org/A5109544415",
+       "display_name": "Nattanum Thatphithakkul",
+       "type": null,
+       "orcid": "https://orcid.org/0000-0002-7391-153X",
+       "observed_orcids": [
+        "https://orcid.org/0000-0002-7391-153X"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I1332092204",
+        "display_name": "National Science and Technology Development Agency",
+        "ror": "https://ror.org/04vy95b61",
+        "country_code": "TH",
+        "type": "government",
+        "lineage": [
+         "https://openalex.org/I1332092204"
+        ]
+       }
+      ],
+      "countries": [
+       "TH"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [],
+      "raw_author_name": "Nattanum Thatphithakkul",
+      "raw_affiliation_strings": [
+       "Assistive Technology and Medical Devices Research Center, National Science and Technology Development Agency, Pathum Thani, Thailand"
+      ],
+      "raw_orcid": "https://orcid.org/0000-0002-7391-153X",
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Assistive Technology and Medical Devices Research Center, National Science and Technology Development Agency, Pathum Thani, Thailand",
+        "institution_ids": [
+         "https://openalex.org/I1332092204"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "last",
+      "author": {
+       "id": "https://openalex.org/A5029765234",
+       "display_name": "Chatchawarn Hansakunbuntheung",
+       "type": null,
+       "orcid": "https://orcid.org/0000-0003-4064-4882",
+       "observed_orcids": [
+        "https://orcid.org/0000-0003-4064-4882"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I1332092204",
+        "display_name": "National Science and Technology Development Agency",
+        "ror": "https://ror.org/04vy95b61",
+        "country_code": "TH",
+        "type": "government",
+        "lineage": [
+         "https://openalex.org/I1332092204"
+        ]
+       }
+      ],
+      "countries": [
+       "TH"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [],
+      "raw_author_name": "Chatchawarn Hansakunbuntheung",
+      "raw_affiliation_strings": [
+       "Assistive Technology and Medical Devices Research Center, National Science and Technology Development Agency, Pathum Thani, Thailand"
+      ],
+      "raw_orcid": "https://orcid.org/0000-0003-4064-4882",
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Assistive Technology and Medical Devices Research Center, National Science and Technology Development Agency, Pathum Thani, Thailand",
+        "institution_ids": [
+         "https://openalex.org/I1332092204"
+        ]
+       }
+      ]
+     }
+    ],
+    "primary_location": {
+     "id": "doi:10.1109/access.2022.3160452",
+     "doi": "https://doi.org/10.1109/access.2022.3160452",
+     "is_oa": true,
+     "landing_page_url": "https://doi.org/10.1109/access.2022.3160452",
+     "pdf_url": "https://ieeexplore.ieee.org/ielx7/6287639/9668973/09737504.pdf",
+     "source": {
+      "id": "https://openalex.org/S2485537415",
+      "display_name": "IEEE Access",
+      "issn_l": "2169-3536",
+      "issn": [
+       "2169-3536"
+      ],
+      "is_oa": true,
+      "is_in_doaj": true,
+      "is_core": true,
+      "is_suspected_hijacked": false,
+      "listed_in": [
+       "anvur-scientific",
+       "cwts-core",
+       "doaj",
+       "jufo-1",
+       "ki-jl-1",
+       "norway-1",
+       "oarl",
+       "poland-100",
+       "russia-white-list-1",
+       "vabb-shw"
+      ],
+      "host_organization": "https://openalex.org/P4310319808",
+      "host_organization_name": "Institute of Electrical and Electronics Engineers",
+      "host_organization_lineage": [
+       "https://openalex.org/P4310319808"
+      ],
+      "host_organization_lineage_names": [
+       "Institute of Electrical and Electronics Engineers"
+      ],
+      "type": "journal"
+     },
+     "license": "cc-by",
+     "license_id": "https://openalex.org/licenses/cc-by",
+     "version": "publishedVersion",
+     "is_accepted": true,
+     "is_published": true,
+     "raw_source_name": "IEEE Access",
+     "raw_type": "journal-article"
+    },
+    "best_oa_location": {
+     "id": "doi:10.1109/access.2022.3160452",
+     "doi": "https://doi.org/10.1109/access.2022.3160452",
+     "is_oa": true,
+     "landing_page_url": "https://doi.org/10.1109/access.2022.3160452",
+     "pdf_url": "https://ieeexplore.ieee.org/ielx7/6287639/9668973/09737504.pdf",
+     "source": {
+      "id": "https://openalex.org/S2485537415",
+      "display_name": "IEEE Access",
+      "issn_l": "2169-3536",
+      "issn": [
+       "2169-3536"
+      ],
+      "is_oa": true,
+      "is_in_doaj": true,
+      "is_core": true,
+      "is_suspected_hijacked": false,
+      "listed_in": [
+       "anvur-scientific",
+       "cwts-core",
+       "doaj",
+       "jufo-1",
+       "ki-jl-1",
+       "norway-1",
+       "oarl",
+       "poland-100",
+       "russia-white-list-1",
+       "vabb-shw"
+      ],
+      "host_organization": "https://openalex.org/P4310319808",
+      "host_organization_name": "Institute of Electrical and Electronics Engineers",
+      "host_organization_lineage": [
+       "https://openalex.org/P4310319808"
+      ],
+      "host_organization_lineage_names": [
+       "Institute of Electrical and Electronics Engineers"
+      ],
+      "type": "journal"
+     },
+     "license": "cc-by",
+     "license_id": "https://openalex.org/licenses/cc-by",
+     "version": "publishedVersion",
+     "is_accepted": true,
+     "is_published": true,
+     "raw_source_name": "IEEE Access",
+     "raw_type": "journal-article"
+    },
+    "open_access": {
+     "is_oa": true,
+     "oa_status": "gold",
+     "oa_url": "https://ieeexplore.ieee.org/ielx7/6287639/9668973/09737504.pdf",
+     "any_repository_has_fulltext": true
+    },
+    "cited_by_count": 33,
+    "type": "article",
+    "abstract_inverted_index": {
+     "Workforce": [
+      0
+     ],
+     "management": [
+      1,
+      39,
+      56,
+      201
+     ],
+     "is": [
+      2,
+      177
+     ],
+     "one": [
+      3
+     ],
+     "of": [
+      4,
+      21,
+      29,
+      89,
+      150,
+      174,
+      182,
+      184,
+      205,
+      208
+     ],
+     "several": [
+      5
+     ],
+     "critical": [
+      6
+     ],
+     "issues": [
+      7
+     ],
+     "in": [
+      8,
+      203
+     ],
+     "a": [
+      9,
+      26,
+      51,
+      59,
+      72,
+      90,
+      97,
+      124,
+      136,
+      162,
+      185
+     ],
+     "call": [
+      10,
+      13,
+      22,
+      53,
+      80,
+      104,
+      125,
+      151,
+      157,
+      169,
+      186,
+      219
+     ],
+     "center.": [
+      11
+     ],
+     "A": [
+      12,
+      116
+     ],
+     "center": [
+      14,
+      54,
+      81,
+      170,
+      187,
+      220
+     ],
+     "supervisor": [
+      15
+     ],
+     "must": [
+      16
+     ],
+     "assign": [
+      17
+     ],
+     "an": [
+      18
+     ],
+     "adequate": [
+      19
+     ],
+     "number": [
+      20
+     ],
+     "agents": [
+      23
+     ],
+     "to": [
+      24,
+      76,
+      144,
+      166,
+      178
+     ],
+     "handle": [
+      25,
+      167
+     ],
+     "high": [
+      27
+     ],
+     "volume": [
+      28
+     ],
+     "time-variant": [
+      30
+     ],
+     "incoming": [
+      31
+     ],
+     "calls.": [
+      32
+     ],
+     "Without": [
+      33
+     ],
+     "effective": [
+      34
+     ],
+     "staff": [
+      35
+     ],
+     "allocation,": [
+      36
+     ],
+     "improper": [
+      37
+     ],
+     "workforce": [
+      38,
+      55,
+      200
+     ],
+     "can": [
+      40
+     ],
+     "degrade": [
+      41
+     ],
+     "service": [
+      42,
+      121,
+      183,
+      209
+     ],
+     "quality": [
+      43,
+      181
+     ],
+     "and": [
+      44,
+      63,
+      78,
+      96,
+      128,
+      154,
+      198,
+      210
+     ],
+     "reduce": [
+      45
+     ],
+     "customer": [
+      46
+     ],
+     "satisfaction.": [
+      47
+     ],
+     "This": [
+      48,
+      133
+     ],
+     "paper": [
+      49,
+      134
+     ],
+     "presents": [
+      50
+     ],
+     "novel": [
+      52
+     ],
+     "based": [
+      57
+     ],
+     "on": [
+      58
+     ],
+     "deep": [
+      60,
+      73,
+      85
+     ],
+     "neural": [
+      61,
+      74,
+      86
+     ],
+     "network": [
+      62,
+      75,
+      87,
+      95
+     ],
+     "reinforcement": [
+      64,
+      137
+     ],
+     "learning": [
+      65,
+      138
+     ],
+     "(RL).": [
+      66
+     ],
+     "The": [
+      67,
+      84,
+      107,
+      172,
+      191
+     ],
+     "proposed": [
+      68,
+      192
+     ],
+     "method": [
+      69,
+      193
+     ],
+     "first": [
+      70
+     ],
+     "uses": [
+      71
+     ],
+     "learn": [
+      77
+     ],
+     "predict": [
+      79
+     ],
+     "traffic": [
+      82,
+      105,
+      109
+     ],
+     "characteristics.": [
+      83
+     ],
+     "consists": [
+      88
+     ],
+     "Long-Short": [
+      91
+     ],
+     "Term": [
+      92
+     ],
+     "Memory": [
+      93
+     ],
+     "(LSTM)": [
+      94
+     ],
+     "Deep": [
+      98
+     ],
+     "Neural": [
+      99
+     ],
+     "Network": [
+      100
+     ],
+     "(DNN)": [
+      101
+     ],
+     "capturing": [
+      102
+     ],
+     "non-linear": [
+      103
+     ],
+     "behaviors.": [
+      106
+     ],
+     "expected": [
+      108
+     ],
+     "parameters": [
+      110
+     ],
+     "are": [
+      111
+     ],
+     "supplied": [
+      112
+     ],
+     "into": [
+      113
+     ],
+     "the": [
+      114,
+      129,
+      141,
+      146,
+      180
+     ],
+     "Erlang": [
+      115
+     ],
+     "model,": [
+      117
+     ],
+     "which": [
+      118
+     ],
+     "calculates": [
+      119
+     ],
+     "important": [
+      120
+     ],
+     "metrics,": [
+      122
+     ],
+     "including": [
+      123
+     ],
+     "abandonment": [
+      126
+     ],
+     "probability": [
+      127
+     ],
+     "average": [
+      130,
+      211
+     ],
+     "response": [
+      131
+     ],
+     "time.": [
+      132
+     ],
+     "applies": [
+      135
+     ],
+     "framework": [
+      139
+     ],
+     "using": [
+      140
+     ],
+     "Q-learning": [
+      142
+     ],
+     "algorithm": [
+      143
+     ],
+     "establish": [
+      145
+     ],
+     "optimal": [
+      147
+     ],
+     "starting": [
+      148
+     ],
+     "times": [
+      149
+     ],
+     "agent": [
+      152,
+      158
+     ],
+     "shifts": [
+      153
+     ],
+     "their": [
+      155
+     ],
+     "associated": [
+      156
+     ],
+     "numbers": [
+      159
+     ],
+     "by": [
+      160
+     ],
+     "maximizing": [
+      161
+     ],
+     "defined": [
+      163
+     ],
+     "reward": [
+      164
+     ],
+     "function": [
+      165
+     ],
+     "dynamic": [
+      168
+     ],
+     "traffic.": [
+      171
+     ],
+     "objective": [
+      173
+     ],
+     "these": [
+      175
+     ],
+     "findings": [
+      176
+     ],
+     "maintain": [
+      179
+     ],
+     "throughout": [
+      188
+     ],
+     "working": [
+      189
+     ],
+     "hours.": [
+      190
+     ],
+     "surpasses": [
+      194
+     ],
+     "experienced": [
+      195
+     ],
+     "human": [
+      196
+     ],
+     "supervisors": [
+      197
+     ],
+     "previous": [
+      199
+     ],
+     "schemes": [
+      202
+     ],
+     "terms": [
+      204
+     ],
+     "achieved": [
+      206
+     ],
+     "qualities": [
+      207
+     ],
+     "waiting": [
+      212
+     ],
+     "time": [
+      213
+     ],
+     "from": [
+      214
+     ],
+     "experimental": [
+      215
+     ],
+     "results": [
+      216
+     ],
+     "under": [
+      217
+     ],
+     "actual": [
+      218
+     ],
+     "data.": [
+      221
+     ]
+    },
+    "language": "en"
+   }
+  ],
+  "group_by": []
+ },
+ {
+  "meta": {
+   "count": 278,
+   "db_response_time_ms": 81,
+   "page": 2,
+   "per_page": 3,
+   "groups_count": null,
+   "cost_usd": 0.001
+  },
+  "results": [
+   {
+    "id": "https://openalex.org/W3134647838",
+    "doi": "https://doi.org/10.47495/okufbed.824870",
+    "display_name": "Forecasting Call Center Arrivals Using Machine Learning",
+    "publication_year": 2021,
+    "authorships": [
+     {
+      "author_position": "first",
+      "author": {
+       "id": "https://openalex.org/A5063440144",
+       "display_name": "Mohamed Ballouch",
+       "type": null,
+       "orcid": "https://orcid.org/0000-0003-3275-0562",
+       "observed_orcids": [
+        "https://orcid.org/0000-0003-3275-0562"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I55931168",
+        "display_name": "Cukurova University",
+        "ror": "https://ror.org/05wxkj555",
+        "country_code": "TR",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I55931168"
+        ]
+       }
+      ],
+      "countries": [
+       "TR"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [],
+      "raw_author_name": "Mohamed BALLOUCH",
+      "raw_affiliation_strings": [
+       "CUKUROVA UNIVERSITY"
+      ],
+      "raw_orcid": "https://orcid.org/0000-0003-3275-0562",
+      "affiliations": [
+       {
+        "raw_affiliation_string": "CUKUROVA UNIVERSITY",
+        "institution_ids": [
+         "https://openalex.org/I55931168"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "middle",
+      "author": {
+       "id": "https://openalex.org/A5109596244",
+       "display_name": "Fatih AKAY",
+       "type": null,
+       "orcid": null,
+       "observed_orcids": []
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I55931168",
+        "display_name": "Cukurova University",
+        "ror": "https://ror.org/05wxkj555",
+        "country_code": "TR",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I55931168"
+        ]
+       }
+      ],
+      "countries": [
+       "TR"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [],
+      "raw_author_name": "Fatih AKAY",
+      "raw_affiliation_strings": [
+       "CUKUROVA UNIVERSITY"
+      ],
+      "raw_orcid": null,
+      "affiliations": [
+       {
+        "raw_affiliation_string": "CUKUROVA UNIVERSITY",
+        "institution_ids": [
+         "https://openalex.org/I55931168"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "middle",
+      "author": {
+       "id": "https://openalex.org/A5078919962",
+       "display_name": "Sevtap Erdem",
+       "type": null,
+       "orcid": "https://orcid.org/0000-0002-9332-2070",
+       "observed_orcids": [
+        "https://orcid.org/0000-0002-9332-2070"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I55931168",
+        "display_name": "Cukurova University",
+        "ror": "https://ror.org/05wxkj555",
+        "country_code": "TR",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I55931168"
+        ]
+       }
+      ],
+      "countries": [
+       "TR"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [],
+      "raw_author_name": "Sevtap ERDEM",
+      "raw_affiliation_strings": [
+       "CUKUROVA UNIVERSITY"
+      ],
+      "raw_orcid": "https://orcid.org/0000-0002-9332-2070",
+      "affiliations": [
+       {
+        "raw_affiliation_string": "CUKUROVA UNIVERSITY",
+        "institution_ids": [
+         "https://openalex.org/I55931168"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "middle",
+      "author": {
+       "id": null,
+       "display_name": "Mesut TARTUK",
+       "type": null,
+       "orcid": "https://orcid.org/0000-0001-9021-1060",
+       "observed_orcids": [
+        "https://orcid.org/0000-0001-9021-1060"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [],
+      "countries": [],
+      "is_corresponding": false,
+      "contributor_roles": [],
+      "raw_author_name": "Mesut TARTUK",
+      "raw_affiliation_strings": [
+       "Comdata Group"
+      ],
+      "raw_orcid": "https://orcid.org/0000-0001-9021-1060",
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Comdata Group",
+        "institution_ids": []
+       }
+      ]
+     },
+     {
+      "author_position": "middle",
+      "author": {
+       "id": "https://openalex.org/A5030263673",
+       "display_name": "Taha Furkan NURDAĞ",
+       "type": null,
+       "orcid": "https://orcid.org/0000-0002-0259-2981",
+       "observed_orcids": [
+        "https://orcid.org/0000-0002-0259-2981"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [],
+      "countries": [],
+      "is_corresponding": false,
+      "contributor_roles": [],
+      "raw_author_name": "Taha Furkan NURDAĞ",
+      "raw_affiliation_strings": [
+       "Comdata Group"
+      ],
+      "raw_orcid": "https://orcid.org/0000-0002-0259-2981",
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Comdata Group",
+        "institution_ids": []
+       }
+      ]
+     },
+     {
+      "author_position": "last",
+      "author": {
+       "id": "https://openalex.org/A5057976142",
+       "display_name": "Hasan Hüseyin Yurdagül",
+       "type": null,
+       "orcid": "https://orcid.org/0000-0002-6866-1644",
+       "observed_orcids": [
+        "https://orcid.org/0000-0002-6866-1644"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I55931168",
+        "display_name": "Cukurova University",
+        "ror": "https://ror.org/05wxkj555",
+        "country_code": "TR",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I55931168"
+        ]
+       }
+      ],
+      "countries": [
+       "TR"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [],
+      "raw_author_name": "Hasan Hüseyin YURDAGÜL",
+      "raw_affiliation_strings": [
+       "CUKUROVA UNIVERSITY"
+      ],
+      "raw_orcid": "https://orcid.org/0000-0002-6866-1644",
+      "affiliations": [
+       {
+        "raw_affiliation_string": "CUKUROVA UNIVERSITY",
+        "institution_ids": [
+         "https://openalex.org/I55931168"
+        ]
+       }
+      ]
+     }
+    ],
+    "primary_location": {
+     "id": "doi:10.47495/okufbed.824870",
+     "doi": "https://doi.org/10.47495/okufbed.824870",
+     "is_oa": true,
+     "landing_page_url": "https://doi.org/10.47495/okufbed.824870",
+     "pdf_url": "https://dergipark.org.tr/en/download/article-file/1393294",
+     "source": {
+      "id": "https://openalex.org/S4210208925",
+      "display_name": "Osmaniye Korkut Ata Üniversitesi Fen Bilimleri Enstitüsü Dergisi",
+      "issn_l": "2687-3729",
+      "issn": [
+       "2687-3729"
+      ],
+      "is_oa": false,
+      "is_in_doaj": false,
+      "is_core": false,
+      "is_suspected_hijacked": false,
+      "listed_in": [
+       "tr-dizin"
+      ],
+      "host_organization": "https://openalex.org/I137265801",
+      "host_organization_name": "Osmaniye Korkut Ata University",
+      "host_organization_lineage": [
+       "https://openalex.org/I137265801"
+      ],
+      "host_organization_lineage_names": [],
+      "type": "journal"
+     },
+     "license": "cc-by",
+     "license_id": "https://openalex.org/licenses/cc-by",
+     "version": "publishedVersion",
+     "is_accepted": true,
+     "is_published": true,
+     "raw_source_name": "Osmaniye Korkut Ata Üniversitesi Fen Bilimleri Enstitüsü Dergisi",
+     "raw_type": "journal-article"
+    },
+    "best_oa_location": {
+     "id": "doi:10.47495/okufbed.824870",
+     "doi": "https://doi.org/10.47495/okufbed.824870",
+     "is_oa": true,
+     "landing_page_url": "https://doi.org/10.47495/okufbed.824870",
+     "pdf_url": "https://dergipark.org.tr/en/download/article-file/1393294",
+     "source": {
+      "id": "https://openalex.org/S4210208925",
+      "display_name": "Osmaniye Korkut Ata Üniversitesi Fen Bilimleri Enstitüsü Dergisi",
+      "issn_l": "2687-3729",
+      "issn": [
+       "2687-3729"
+      ],
+      "is_oa": false,
+      "is_in_doaj": false,
+      "is_core": false,
+      "is_suspected_hijacked": false,
+      "listed_in": [
+       "tr-dizin"
+      ],
+      "host_organization": "https://openalex.org/I137265801",
+      "host_organization_name": "Osmaniye Korkut Ata University",
+      "host_organization_lineage": [
+       "https://openalex.org/I137265801"
+      ],
+      "host_organization_lineage_names": [],
+      "type": "journal"
+     },
+     "license": "cc-by",
+     "license_id": "https://openalex.org/licenses/cc-by",
+     "version": "publishedVersion",
+     "is_accepted": true,
+     "is_published": true,
+     "raw_source_name": "Osmaniye Korkut Ata Üniversitesi Fen Bilimleri Enstitüsü Dergisi",
+     "raw_type": "journal-article"
+    },
+    "open_access": {
+     "is_oa": true,
+     "oa_status": "hybrid",
+     "oa_url": "https://dergipark.org.tr/en/download/article-file/1393294",
+     "any_repository_has_fulltext": false
+    },
+    "cited_by_count": 6,
+    "type": "article",
+    "abstract_inverted_index": {
+     "A": [
+      0
+     ],
+     "call": [
+      1,
+      79,
+      83
+     ],
+     "center": [
+      2
+     ],
+     "is": [
+      3,
+      25
+     ],
+     "an": [
+      4,
+      16
+     ],
+     "office": [
+      5
+     ],
+     "equipped": [
+      6
+     ],
+     "to": [
+      7,
+      22,
+      74
+     ],
+     "handle": [
+      8
+     ],
+     "a": [
+      9,
+      26,
+      36,
+      82
+     ],
+     "large": [
+      10
+     ],
+     "volume": [
+      11
+     ],
+     "of": [
+      12,
+      33,
+      78,
+      97
+     ],
+     "telephone": [
+      13
+     ],
+     "calls": [
+      14,
+      24,
+      34
+     ],
+     "for": [
+      15,
+      18
+     ],
+     "organization,": [
+      17
+     ],
+     "which": [
+      19
+     ],
+     "the": [
+      20,
+      31,
+      76,
+      95,
+      98,
+      105,
+      117,
+      132
+     ],
+     "ability": [
+      21
+     ],
+     "forecast": [
+      23,
+      75,
+      86
+     ],
+     "key": [
+      27
+     ],
+     "factor.": [
+      28
+     ],
+     "By": [
+      29
+     ],
+     "forecasting": [
+      30,
+      99
+     ],
+     "number": [
+      32,
+      77
+     ],
+     "accurately,": [
+      35
+     ],
+     "company": [
+      37
+     ],
+     "can": [
+      38
+     ],
+     "plan": [
+      39
+     ],
+     "staffing": [
+      40
+     ],
+     "needs,": [
+      41
+     ],
+     "meet": [
+      42
+     ],
+     "service": [
+      43
+     ],
+     "level": [
+      44
+     ],
+     "requirements,": [
+      45
+     ],
+     "improve": [
+      46
+     ],
+     "customer": [
+      47
+     ],
+     "satisfaction": [
+      48
+     ],
+     "and": [
+      49,
+      63,
+      90,
+      94,
+      123,
+      125,
+      138
+     ],
+     "benefit": [
+      50
+     ],
+     "from": [
+      51
+     ],
+     "many": [
+      52
+     ],
+     "other": [
+      53
+     ],
+     "optimizations.": [
+      54
+     ],
+     "In": [
+      55
+     ],
+     "this": [
+      56
+     ],
+     "paper,": [
+      57
+     ],
+     "we": [
+      58
+     ],
+     "develop": [
+      59
+     ],
+     "Multilayer": [
+      60
+     ],
+     "Perceptron": [
+      61
+     ],
+     "(MLP)": [
+      62
+     ],
+     "Long-Short": [
+      64
+     ],
+     "Term": [
+      65
+     ],
+     "Memory": [
+      66
+     ],
+     "(LSTM)": [
+      67
+     ],
+     "based": [
+      68,
+      112,
+      127
+     ],
+     "models": [
+      69,
+      100
+     ],
+     "combined": [
+      70
+     ],
+     "with": [
+      71
+     ],
+     "time": [
+      72
+     ],
+     "lags": [
+      73
+     ],
+     "arrivals": [
+      80
+     ],
+     "in": [
+      81
+     ],
+     "center.": [
+      84
+     ],
+     "We": [
+      85
+     ],
+     "12,": [
+      87
+     ],
+     "24,": [
+      88
+     ],
+     "36": [
+      89
+     ],
+     "48": [
+      91
+     ],
+     "values": [
+      92,
+      119,
+      134
+     ],
+     "ahead": [
+      93
+     ],
+     "performance": [
+      96
+     ],
+     "has": [
+      101
+     ],
+     "been": [
+      102
+     ],
+     "evaluated": [
+      103
+     ],
+     "using": [
+      104
+     ],
+     "Mean": [
+      106
+     ],
+     "Absolute": [
+      107
+     ],
+     "Error": [
+      108
+     ],
+     "(MAE).": [
+      109
+     ],
+     "The": [
+      110
+     ],
+     "MLP": [
+      111
+     ],
+     "model": [
+      113,
+      128
+     ],
+     "results": [
+      114,
+      129
+     ],
+     "show": [
+      115,
+      130
+     ],
+     "that": [
+      116,
+      131
+     ],
+     "MAE": [
+      118,
+      133
+     ],
+     "change": [
+      120,
+      135
+     ],
+     "between": [
+      121,
+      136
+     ],
+     "1,50": [
+      122
+     ],
+     "13,58": [
+      124
+     ],
+     "LSTM": [
+      126
+     ],
+     "19,99": [
+      137
+     ],
+     "66,74.": [
+      139
+     ]
+    },
+    "language": "en"
+   },
+   {
+    "id": "https://openalex.org/W2923465162",
+    "doi": "https://doi.org/10.1007/978-3-030-16181-1_90",
+    "display_name": "Absenteeism Prediction in Call Center Using Machine Learning Algorithms",
+    "publication_year": 2019,
+    "authorships": [
+     {
+      "author_position": "first",
+      "author": {
+       "id": "https://openalex.org/A5083992600",
+       "display_name": "Evandro Lopes de Oliveira",
+       "type": null,
+       "orcid": "https://orcid.org/0000-0002-7795-8941",
+       "observed_orcids": [
+        "https://orcid.org/0000-0002-7795-8941"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I157071867",
+        "display_name": "Fernando Pessoa University",
+        "ror": "https://ror.org/04h8e7606",
+        "country_code": "PT",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I157071867"
+        ]
+       }
+      ],
+      "countries": [
+       "PT"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [],
+      "raw_author_name": "Evandro Lopes de Oliveira",
+      "raw_affiliation_strings": [
+       "ISUS Unit, University Fernando Pessoa, Porto, Portugal"
+      ],
+      "raw_orcid": null,
+      "affiliations": [
+       {
+        "raw_affiliation_string": "ISUS Unit, University Fernando Pessoa, Porto, Portugal",
+        "institution_ids": [
+         "https://openalex.org/I157071867"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "middle",
+      "author": {
+       "id": "https://openalex.org/A5015598520",
+       "display_name": "José Manuel Torres",
+       "type": null,
+       "orcid": "https://orcid.org/0000-0002-8280-1324",
+       "observed_orcids": [
+        "https://orcid.org/0000-0002-8280-1324"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I157071867",
+        "display_name": "Fernando Pessoa University",
+        "ror": "https://ror.org/04h8e7606",
+        "country_code": "PT",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I157071867"
+        ]
+       },
+       {
+        "id": "https://openalex.org/I182534213",
+        "display_name": "Universidade do Porto",
+        "ror": "https://ror.org/043pwc612",
+        "country_code": "PT",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I182534213"
+        ]
+       }
+      ],
+      "countries": [
+       "PT"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [],
+      "raw_author_name": "José M. Torres",
+      "raw_affiliation_strings": [
+       "ISUS Unit, University Fernando Pessoa, Porto, Portugal",
+       "LIACC, University of Porto, Porto, Portugal"
+      ],
+      "raw_orcid": null,
+      "affiliations": [
+       {
+        "raw_affiliation_string": "ISUS Unit, University Fernando Pessoa, Porto, Portugal",
+        "institution_ids": [
+         "https://openalex.org/I157071867"
+        ]
+       },
+       {
+        "raw_affiliation_string": "LIACC, University of Porto, Porto, Portugal",
+        "institution_ids": [
+         "https://openalex.org/I182534213"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "middle",
+      "author": {
+       "id": "https://openalex.org/A5088360662",
+       "display_name": "Rui Silva Moreira",
+       "type": null,
+       "orcid": "https://orcid.org/0000-0002-4123-0983",
+       "observed_orcids": [
+        "https://orcid.org/0000-0002-4123-0983"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I157071867",
+        "display_name": "Fernando Pessoa University",
+        "ror": "https://ror.org/04h8e7606",
+        "country_code": "PT",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I157071867"
+        ]
+       },
+       {
+        "id": "https://openalex.org/I182534213",
+        "display_name": "Universidade do Porto",
+        "ror": "https://ror.org/043pwc612",
+        "country_code": "PT",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I182534213"
+        ]
+       },
+       {
+        "id": "https://openalex.org/I4210166615",
+        "display_name": "INESC TEC",
+        "ror": "https://ror.org/05fa8ka61",
+        "country_code": "PT",
+        "type": "nonprofit",
+        "lineage": [
+         "https://openalex.org/I4210125590",
+         "https://openalex.org/I4210166615"
+        ]
+       }
+      ],
+      "countries": [
+       "PT"
+      ],
+      "is_corresponding": true,
+      "contributor_roles": [],
+      "raw_author_name": "Rui S. Moreira",
+      "raw_affiliation_strings": [
+       "INESC-TEC, FEUP - University of Porto, Porto, Portugal",
+       "ISUS Unit, University Fernando Pessoa, Porto, Portugal",
+       "LIACC, University of Porto, Porto, Portugal"
+      ],
+      "raw_orcid": null,
+      "affiliations": [
+       {
+        "raw_affiliation_string": "INESC-TEC, FEUP - University of Porto, Porto, Portugal",
+        "institution_ids": [
+         "https://openalex.org/I182534213",
+         "https://openalex.org/I4210166615"
+        ]
+       },
+       {
+        "raw_affiliation_string": "ISUS Unit, University Fernando Pessoa, Porto, Portugal",
+        "institution_ids": [
+         "https://openalex.org/I157071867"
+        ]
+       },
+       {
+        "raw_affiliation_string": "LIACC, University of Porto, Porto, Portugal",
+        "institution_ids": [
+         "https://openalex.org/I182534213"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "last",
+      "author": {
+       "id": "https://openalex.org/A5034908658",
+       "display_name": "Rafael Alexandre França de Lima",
+       "type": null,
+       "orcid": null,
+       "observed_orcids": []
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I110200422",
+        "display_name": "Universidade Federal de Minas Gerais",
+        "ror": "https://ror.org/0176yjw32",
+        "country_code": "BR",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I110200422"
+        ]
+       }
+      ],
+      "countries": [
+       "BR"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [],
+      "raw_author_name": "Rafael Alexandre França de Lima",
+      "raw_affiliation_strings": [
+       "Federal University of Minas Gerais, Belo Horizonte, Brazil"
+      ],
+      "raw_orcid": null,
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Federal University of Minas Gerais, Belo Horizonte, Brazil",
+        "institution_ids": [
+         "https://openalex.org/I110200422"
+        ]
+       }
+      ]
+     }
+    ],
+    "primary_location": {
+     "id": "doi:10.1007/978-3-030-16181-1_90",
+     "doi": "https://doi.org/10.1007/978-3-030-16181-1_90",
+     "is_oa": false,
+     "landing_page_url": "https://doi.org/10.1007/978-3-030-16181-1_90",
+     "pdf_url": null,
+     "source": {
+      "id": "https://openalex.org/S2764905038",
+      "display_name": "Advances in intelligent systems and computing",
+      "issn_l": "2194-5365",
+      "issn": [
+       "2194-5365",
+       "2194-5357"
+      ],
+      "is_oa": false,
+      "is_in_doaj": false,
+      "is_core": true,
+      "is_suspected_hijacked": false,
+      "listed_in": [
+       "cwts-core",
+       "jufo-1",
+       "norway-1"
+      ],
+      "host_organization": "https://openalex.org/P4310319965",
+      "host_organization_name": "Springer Nature",
+      "host_organization_lineage": [
+       "https://openalex.org/P4310319965"
+      ],
+      "host_organization_lineage_names": [
+       "Springer Nature"
+      ],
+      "type": "book series"
+     },
+     "license": null,
+     "license_id": null,
+     "version": "publishedVersion",
+     "is_accepted": true,
+     "is_published": true,
+     "raw_source_name": "Advances in Intelligent Systems and Computing",
+     "raw_type": "book-chapter"
+    },
+    "best_oa_location": null,
+    "open_access": {
+     "is_oa": false,
+     "oa_status": "closed",
+     "oa_url": null,
+     "any_repository_has_fulltext": false
+    },
+    "cited_by_count": 16,
+    "type": "conference-paper",
+    "abstract_inverted_index": null,
+    "language": "en"
+   },
+   {
+    "id": "https://openalex.org/W4390686696",
+    "doi": "https://doi.org/10.32629/jai.v7i3.940",
+    "display_name": "Sentiment analysis for Arabic call center notes using machine learning techniques",
+    "publication_year": 2024,
+    "authorships": [
+     {
+      "author_position": "first",
+      "author": {
+       "id": "https://openalex.org/A5059523801",
+       "display_name": "Abdullah A. M. AlSokkar",
+       "type": null,
+       "orcid": "https://orcid.org/0000-0001-7891-8012",
+       "observed_orcids": [
+        "https://orcid.org/0000-0001-7891-8012"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I146367977",
+        "display_name": "Applied Science Private University",
+        "ror": "https://ror.org/01ah6nb52",
+        "country_code": "JO",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I146367977"
+        ]
+       }
+      ],
+      "countries": [
+       "JO"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [
+       {
+        "id": "https://openalex.org/contributor-roles/conceptualization",
+        "display_name": "Conceptualization"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/writing-original-draft",
+        "display_name": "Writing – original draft"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/writing-review-editing",
+        "display_name": "Writing – review & editing"
+       }
+      ],
+      "raw_author_name": "Abdullah Alsokkar",
+      "raw_affiliation_strings": [
+       "Applied Science Private University , Amman 11931 , Jordan"
+      ],
+      "raw_orcid": null,
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Applied Science Private University , Amman 11931 , Jordan",
+        "institution_ids": [
+         "https://openalex.org/I146367977"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "middle",
+      "author": {
+       "id": "https://openalex.org/A5077522017",
+       "display_name": "Mohammed Abdallh Otair",
+       "type": null,
+       "orcid": "https://orcid.org/0000-0002-9141-7412",
+       "observed_orcids": [
+        "https://orcid.org/0000-0002-9141-7412"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I4405260807",
+        "display_name": "Khawarizmi University Technical College",
+        "ror": "https://ror.org/049zrd669",
+        "country_code": "JO",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I4405260807"
+        ]
+       }
+      ],
+      "countries": [
+       "JO"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [
+       {
+        "id": "https://openalex.org/contributor-roles/conceptualization",
+        "display_name": "Conceptualization"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/writing-original-draft",
+        "display_name": "Writing – original draft"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/writing-review-editing",
+        "display_name": "Writing – review & editing"
+       }
+      ],
+      "raw_author_name": "Mohammed Otair",
+      "raw_affiliation_strings": [
+       "Khawarizmi University Technical College , Amman 25669 , Jordan"
+      ],
+      "raw_orcid": null,
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Khawarizmi University Technical College , Amman 25669 , Jordan",
+        "institution_ids": [
+         "https://openalex.org/I4405260807"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "middle",
+      "author": {
+       "id": "https://openalex.org/A5088995987",
+       "display_name": "Hamza Essam Alfar",
+       "type": null,
+       "orcid": null,
+       "observed_orcids": []
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I4405260807",
+        "display_name": "Khawarizmi University Technical College",
+        "ror": "https://ror.org/049zrd669",
+        "country_code": "JO",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I4405260807"
+        ]
+       }
+      ],
+      "countries": [
+       "JO"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [
+       {
+        "id": "https://openalex.org/contributor-roles/conceptualization",
+        "display_name": "Conceptualization"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/data-curation",
+        "display_name": "Data curation"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/formal-analysis",
+        "display_name": "Formal analysis"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/investigation",
+        "display_name": "Investigation"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/methodology",
+        "display_name": "Methodology"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/project-administration",
+        "display_name": "Project administration"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/resources",
+        "display_name": "Resources"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/software",
+        "display_name": "Software"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/supervision",
+        "display_name": "Supervision"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/validation",
+        "display_name": "Validation"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/visualization",
+        "display_name": "Visualization"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/writing-original-draft",
+        "display_name": "Writing – original draft"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/writing-review-editing",
+        "display_name": "Writing – review & editing"
+       }
+      ],
+      "raw_author_name": "Hamza Essam Alfar",
+      "raw_affiliation_strings": [
+       "Khawarizmi University Technical College , Amman 25669 , Jordan"
+      ],
+      "raw_orcid": null,
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Khawarizmi University Technical College , Amman 25669 , Jordan",
+        "institution_ids": [
+         "https://openalex.org/I4405260807"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "middle",
+      "author": {
+       "id": "https://openalex.org/A5085667245",
+       "display_name": "Ahmad Yacoub Nasereddin",
+       "type": null,
+       "orcid": null,
+       "observed_orcids": []
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I91633459",
+        "display_name": "Middle East University",
+        "ror": "https://ror.org/059bgad73",
+        "country_code": "JO",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I91633459"
+        ]
+       }
+      ],
+      "countries": [
+       "JO"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [
+       {
+        "id": "https://openalex.org/contributor-roles/conceptualization",
+        "display_name": "Conceptualization"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/writing-original-draft",
+        "display_name": "Writing – original draft"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/writing-review-editing",
+        "display_name": "Writing – review & editing"
+       }
+      ],
+      "raw_author_name": "Ahmad Yacoub Nasereddin",
+      "raw_affiliation_strings": [
+       "Faculty of Business Administration , Middle East University , Amman 11831 , Jordan"
+      ],
+      "raw_orcid": null,
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Faculty of Business Administration , Middle East University , Amman 11831 , Jordan",
+        "institution_ids": [
+         "https://openalex.org/I91633459"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "middle",
+      "author": {
+       "id": "https://openalex.org/A5071509491",
+       "display_name": "Khaled M. Aldiabat",
+       "type": null,
+       "orcid": null,
+       "observed_orcids": []
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [
+       {
+        "id": "https://openalex.org/I4210117471",
+        "display_name": "Ajloun National University",
+        "ror": "https://ror.org/01m28kg79",
+        "country_code": "JO",
+        "type": "education",
+        "lineage": [
+         "https://openalex.org/I4210117471"
+        ]
+       }
+      ],
+      "countries": [
+       "JO"
+      ],
+      "is_corresponding": false,
+      "contributor_roles": [
+       {
+        "id": "https://openalex.org/contributor-roles/conceptualization",
+        "display_name": "Conceptualization"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/writing-original-draft",
+        "display_name": "Writing – original draft"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/writing-review-editing",
+        "display_name": "Writing – review & editing"
+       }
+      ],
+      "raw_author_name": "Khaled Aldiabat",
+      "raw_affiliation_strings": [
+       "Department of Management Information Systems , Ajloun National University , Ajloun 26810 , Jordan"
+      ],
+      "raw_orcid": null,
+      "affiliations": [
+       {
+        "raw_affiliation_string": "Department of Management Information Systems , Ajloun National University , Ajloun 26810 , Jordan",
+        "institution_ids": [
+         "https://openalex.org/I4210117471"
+        ]
+       }
+      ]
+     },
+     {
+      "author_position": "last",
+      "author": {
+       "id": "https://openalex.org/A5023403556",
+       "display_name": "Laith Abualigah",
+       "type": null,
+       "orcid": "https://orcid.org/0000-0002-2203-4549",
+       "observed_orcids": [
+        "https://orcid.org/0000-0002-2203-4549",
+        "https://orcid.org/0000-0003-1597-9023"
+       ]
+      },
+      "acted_on_behalf_of": [],
+      "institutions": [],
+      "countries": [],
+      "is_corresponding": true,
+      "contributor_roles": [
+       {
+        "id": "https://openalex.org/contributor-roles/conceptualization",
+        "display_name": "Conceptualization"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/writing-original-draft",
+        "display_name": "Writing – original draft"
+       },
+       {
+        "id": "https://openalex.org/contributor-roles/writing-review-editing",
+        "display_name": "Writing – review & editing"
+       }
+      ],
+      "raw_author_name": "Laith Abualigah",
+      "raw_affiliation_strings": [],
+      "raw_orcid": null,
+      "affiliations": []
+     }
+    ],
+    "primary_location": {
+     "id": "doi:10.32629/jai.v7i3.940",
+     "doi": "https://doi.org/10.32629/jai.v7i3.940",
+     "is_oa": true,
+     "landing_page_url": "https://doi.org/10.32629/jai.v7i3.940",
+     "pdf_url": "https://jai.front-sci.com/index.php/jai/article/download/940/814",
+     "source": {
+      "id": "https://openalex.org/S4210206246",
+      "display_name": "Journal of Autonomous Intelligence",
+      "issn_l": "2630-5046",
+      "issn": [
+       "2630-5046"
+      ],
+      "is_oa": true,
+      "is_in_doaj": false,
+      "is_core": true,
+      "is_suspected_hijacked": false,
+      "listed_in": [
+       "cwts-core"
+      ],
+      "host_organization": null,
+      "host_organization_name": null,
+      "host_organization_lineage": [],
+      "host_organization_lineage_names": [],
+      "type": "journal"
+     },
+     "license": "cc-by-nc",
+     "license_id": "https://openalex.org/licenses/cc-by-nc",
+     "version": "publishedVersion",
+     "is_accepted": true,
+     "is_published": true,
+     "raw_source_name": "Journal of Autonomous Intelligence",
+     "raw_type": "journal-article"
+    },
+    "best_oa_location": {
+     "id": "doi:10.32629/jai.v7i3.940",
+     "doi": "https://doi.org/10.32629/jai.v7i3.940",
+     "is_oa": true,
+     "landing_page_url": "https://doi.org/10.32629/jai.v7i3.940",
+     "pdf_url": "https://jai.front-sci.com/index.php/jai/article/download/940/814",
+     "source": {
+      "id": "https://openalex.org/S4210206246",
+      "display_name": "Journal of Autonomous Intelligence",
+      "issn_l": "2630-5046",
+      "issn": [
+       "2630-5046"
+      ],
+      "is_oa": true,
+      "is_in_doaj": false,
+      "is_core": true,
+      "is_suspected_hijacked": false,
+      "listed_in": [
+       "cwts-core"
+      ],
+      "host_organization": null,
+      "host_organization_name": null,
+      "host_organization_lineage": [],
+      "host_organization_lineage_names": [],
+      "type": "journal"
+     },
+     "license": "cc-by-nc",
+     "license_id": "https://openalex.org/licenses/cc-by-nc",
+     "version": "publishedVersion",
+     "is_accepted": true,
+     "is_published": true,
+     "raw_source_name": "Journal of Autonomous Intelligence",
+     "raw_type": "journal-article"
+    },
+    "open_access": {
+     "is_oa": true,
+     "oa_status": "diamond",
+     "oa_url": "https://jai.front-sci.com/index.php/jai/article/download/940/814",
+     "any_repository_has_fulltext": false
+    },
+    "cited_by_count": 50,
+    "type": "article",
+    "abstract_inverted_index": {
+     "Call": [
+      0
+     ],
+     "centers": [
+      1
+     ],
+     "handle": [
+      2
+     ],
+     "thousands": [
+      3
+     ],
+     "of": [
+      4,
+      12,
+      97,
+      111,
+      123,
+      149,
+      188,
+      198,
+      229
+     ],
+     "incoming": [
+      5
+     ],
+     "calls": [
+      6,
+      40
+     ],
+     "daily,": [
+      7
+     ],
+     "encompassing": [
+      8
+     ],
+     "a": [
+      9,
+      47,
+      121,
+      150,
+      184,
+      213
+     ],
+     "diverse": [
+      10
+     ],
+     "array": [
+      11
+     ],
+     "categories": [
+      13
+     ],
+     "including": [
+      14,
+      126
+     ],
+     "product": [
+      15
+     ],
+     "inquiries,": [
+      16
+     ],
+     "complaints,": [
+      17
+     ],
+     "and": [
+      18,
+      27,
+      32,
+      37,
+      53,
+      57,
+      84,
+      120,
+      163,
+      215,
+      231,
+      251
+     ],
+     "more.": [
+      19
+     ],
+     "Within": [
+      20
+     ],
+     "these": [
+      21,
+      39
+     ],
+     "conversations,": [
+      22
+     ],
+     "customers": [
+      23
+     ],
+     "articulate": [
+      24
+     ],
+     "their": [
+      25,
+      50,
+      249
+     ],
+     "opinions": [
+      26
+     ],
+     "interests": [
+      28
+     ],
+     "in": [
+      29,
+      157,
+      222
+     ],
+     "the": [
+      30,
+      88,
+      95,
+      109,
+      147,
+      158,
+      227
+     ],
+     "products": [
+      31
+     ],
+     "services": [
+      33,
+      250
+     ],
+     "offered.": [
+      34
+     ],
+     "Effectively": [
+      35
+     ],
+     "categorizing": [
+      36
+     ],
+     "analyzing": [
+      38
+     ],
+     "holds": [
+      41
+     ],
+     "immense": [
+      42
+     ],
+     "importance": [
+      43
+     ],
+     "for": [
+      44,
+      154,
+      218,
+      244
+     ],
+     "organizations,": [
+      45
+     ],
+     "offering": [
+      46
+     ],
+     "window": [
+      48
+     ],
+     "into": [
+      49,
+      238
+     ],
+     "strengths,": [
+      51
+     ],
+     "weaknesses,": [
+      52
+     ],
+     "gauging": [
+      54
+     ],
+     "customer": [
+      55,
+      67,
+      219,
+      239
+     ],
+     "satisfaction": [
+      56
+     ],
+     "needs.": [
+      58
+     ],
+     "This": [
+      59,
+      233
+     ],
+     "paper": [
+      60
+     ],
+     "introduces": [
+      61
+     ],
+     "an": [
+      62,
+      70,
+      194
+     ],
+     "innovative": [
+      63
+     ],
+     "approach": [
+      64
+     ],
+     "to": [
+      65,
+      247
+     ],
+     "extract": [
+      66
+     ],
+     "sentiments": [
+      68
+     ],
+     "through": [
+      69
+     ],
+     "advanced": [
+      71
+     ],
+     "sentiment": [
+      72,
+      220
+     ],
+     "analysis": [
+      73,
+      221
+     ],
+     "technique.": [
+      74
+     ],
+     "Leveraging": [
+      75
+     ],
+     "two": [
+      76
+     ],
+     "distinct": [
+      77
+     ],
+     "yet": [
+      78
+     ],
+     "synergistic": [
+      79
+     ],
+     "algorithms—Support": [
+      80
+     ],
+     "Vector": [
+      81
+     ],
+     "Machine": [
+      82
+     ],
+     "(SVM)": [
+      83
+     ],
+     "Neural": [
+      85
+     ],
+     "Networks": [
+      86
+     ],
+     "(NNs)—on": [
+      87
+     ],
+     "Kaggle": [
+      89
+     ],
+     "machine-learning": [
+      90
+     ],
+     "platform,": [
+      91
+     ],
+     "our": [
+      92,
+      112,
+      175,
+      210
+     ],
+     "method": [
+      93
+     ],
+     "discerns": [
+      94
+     ],
+     "polarity": [
+      96
+     ],
+     "each": [
+      98
+     ],
+     "note,": [
+      99
+     ],
+     "classifying": [
+      100
+     ],
+     "them": [
+      101
+     ],
+     "as": [
+      102
+     ],
+     "positive,": [
+      103
+     ],
+     "negative,": [
+      104
+     ],
+     "or": [
+      105
+     ],
+     "neutral.": [
+      106
+     ],
+     "To": [
+      107
+     ],
+     "enhance": [
+      108,
+      248
+     ],
+     "quality": [
+      110
+     ],
+     "analysis,": [
+      113
+     ],
+     "we": [
+      114
+     ],
+     "employed": [
+      115
+     ],
+     "Natural": [
+      116
+     ],
+     "Language": [
+      117
+     ],
+     "Processing": [
+      118
+     ],
+     "(NLP)": [
+      119
+     ],
+     "range": [
+      122
+     ],
+     "preprocessing": [
+      124
+     ],
+     "tools,": [
+      125
+     ],
+     "tokenization.": [
+      127
+     ],
+     "The": [
+      128,
+      171
+     ],
+     "dataset": [
+      129
+     ],
+     "comprises": [
+      130
+     ],
+     "three": [
+      131
+     ],
+     "thousand": [
+      132
+     ],
+     "notes": [
+      133,
+      145
+     ],
+     "from": [
+      134
+     ],
+     "various": [
+      135
+     ],
+     "telecommunication": [
+      136
+     ],
+     "companies,": [
+      137
+     ],
+     "authored": [
+      138
+     ],
+     "during": [
+      139
+     ],
+     "real": [
+      140
+     ],
+     "call": [
+      141,
+      223
+     ],
+     "center": [
+      142
+     ],
+     "interactions.": [
+      143
+     ],
+     "These": [
+      144,
+      200
+     ],
+     "form": [
+      146
+     ],
+     "basis": [
+      148
+     ],
+     "specialized": [
+      151
+     ],
+     "corpus,": [
+      152
+     ],
+     "notable": [
+      153
+     ],
+     "being": [
+      155
+     ],
+     "composed": [
+      156
+     ],
+     "Jordanian": [
+      159
+     ],
+     "dialect.": [
+      160
+     ],
+     "Rigorous": [
+      161
+     ],
+     "training": [
+      162
+     ],
+     "testing": [
+      164
+     ],
+     "procedures": [
+      165
+     ],
+     "were": [
+      166
+     ],
+     "conducted": [
+      167
+     ],
+     "using": [
+      168
+     ],
+     "this": [
+      169
+     ],
+     "corpus.": [
+      170
+     ],
+     "results": [
+      172
+     ],
+     "are": [
+      173,
+      202
+     ],
+     "notable:": [
+      174
+     ],
+     "proposed": [
+      176
+     ],
+     "algorithms": [
+      177
+     ],
+     "displayed": [
+      178
+     ],
+     "strong": [
+      179
+     ],
+     "performance": [
+      180
+     ],
+     "metrics.": [
+      181
+     ],
+     "SVM": [
+      182,
+      230
+     ],
+     "yielded": [
+      183
+     ],
+     "commendable": [
+      185
+     ],
+     "accuracy": [
+      186,
+      196
+     ],
+     "rate": [
+      187,
+      197
+     ],
+     "66%,": [
+      189
+     ],
+     "while": [
+      190
+     ],
+     "NNs": [
+      191
+     ],
+     "excelled,": [
+      192
+     ],
+     "boasting": [
+      193
+     ],
+     "impressive": [
+      195
+     ],
+     "99.21%.": [
+      199
+     ],
+     "achievements": [
+      201
+     ],
+     "substantiated": [
+      203
+     ],
+     "by": [
+      204,
+      226
+     ],
+     "comprehensive": [
+      205
+     ],
+     "confusion": [
+      206
+     ],
+     "matrices.": [
+      207
+     ],
+     "In": [
+      208
+     ],
+     "conclusion,": [
+      209
+     ],
+     "research": [
+      211
+     ],
+     "provides": [
+      212
+     ],
+     "novel": [
+      214
+     ],
+     "robust": [
+      216
+     ],
+     "framework": [
+      217
+     ],
+     "centers,": [
+      224
+     ],
+     "underpinned": [
+      225
+     ],
+     "fusion": [
+      228
+     ],
+     "NNs.": [
+      232
+     ],
+     "technique": [
+      234
+     ],
+     "promises": [
+      235
+     ],
+     "valuable": [
+      236
+     ],
+     "insights": [
+      237
+     ],
+     "feedback,": [
+      240
+     ],
+     "facilitating": [
+      241
+     ],
+     "informed": [
+      242
+     ],
+     "decision-making": [
+      243
+     ],
+     "businesses": [
+      245
+     ],
+     "seeking": [
+      246
+     ],
+     "products.": [
+      252
+     ]
+    },
+    "language": "en"
+   }
+  ],
+  "group_by": []
+ }
+]
