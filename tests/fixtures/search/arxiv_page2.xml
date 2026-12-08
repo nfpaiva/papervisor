@@ -1,0 +1,77 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<feed xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:arxiv="http://arxiv.org/schemas/atom" xmlns="http://www.w3.org/2005/Atom">
+  <id>https://arxiv.org/api/bBJTAGGyU9Tt+9lXny+vk1NeEi8</id>
+  <title>arXiv Query: search_query=(all:"call center" OR all:"contact center") AND (all:"machine learning" OR all:optimization) AND submittedDate:"201501010000 TO 202512312359"&amp;id_list=&amp;start=3&amp;max_results=3</title>
+  <updated>2026-12-08T20:56:55Z</updated>
+  <link href="https://arxiv.org/api/query?search_query=(all:%22call+center%22+OR+all:%22contact+center%22)+AND+((all:%22machine+learning%22+OR+all:optimization)+AND+submittedDate:%22201501010000+TO+202512312359%22)&amp;start=3&amp;max_results=3&amp;id_list=" type="application/atom+xml"/>
+  <opensearch:itemsPerPage>3</opensearch:itemsPerPage>
+  <opensearch:totalResults>88</opensearch:totalResults>
+  <opensearch:startIndex>3</opensearch:startIndex>
+  <entry>
+    <id>http://arxiv.org/abs/2106.02433v1</id>
+    <title>A Novel Semi-supervised Framework for Call Center Agent Malpractice Detection via Neural Feature Learning</title>
+    <updated>2021-06-04T12:16:40Z</updated>
+    <link href="https://arxiv.org/abs/2106.02433v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2106.02433v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>This work presents a practical solution to the problem of call center agent malpractice. A semi-supervised framework comprising of non-linear power transformation, neural feature learning and k-means clustering is outlined. We put these building blocks together and tune the parameters so that the best performance was obtained. The data used in the experiments is obtained from our in-house call center. It is made up of recorded agent-customer conversations which have been annotated using a convolutional neural network based segmenter. The methods provided a means of tuning the parameters of the neural network to achieve a desirable result. We show that, using our proposed framework, it is possible to significantly reduce the malpractice classification error of a k-means-only clustering model which would serve the same purpose. Additionally, by presenting the amount of silence per call as a key performance indicator, we show that the proposed system has enhanced agents performance at our call center since deployment.</summary>
+    <category term="cs.LG" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.SD" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="eess.AS" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2021-06-04T12:16:40Z</published>
+    <arxiv:primary_category term="cs.LG"/>
+    <author>
+      <name>Şükrü Ozan</name>
+    </author>
+    <author>
+      <name>Leonardo Obinna Iheme</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2006.04576v1</id>
+    <title>Quickest detection in practice in presence of seasonality: An illustration with call center data</title>
+    <updated>2020-06-08T13:26:08Z</updated>
+    <link href="https://arxiv.org/abs/2006.04576v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2006.04576v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>In this chapter, we explain how quickest detection algorithms can be useful for risk management in presence of seasonality. We investigate the problem of detecting fast enough cases when a call center will need extra staff in a near future with a high probability. We illustrate our findings on real data provided by a French insurer. We also discuss the relevance of the CUSUM algorithm and of some machine-learning type competitor for this applied problem.</summary>
+    <category term="stat.AP" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="stat.CO" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2020-06-08T13:26:08Z</published>
+    <arxiv:primary_category term="stat.AP"/>
+    <author>
+      <name>Patrick J. Laub</name>
+    </author>
+    <author>
+      <name>Nicole El Karoui</name>
+    </author>
+    <author>
+      <name>Stéphane Loisel</name>
+    </author>
+    <author>
+      <name>Yahia Salhi</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2310.02281v1</id>
+    <title>End-to-End Continuous Speech Emotion Recognition in Real-life Customer Service Call Center Conversations</title>
+    <updated>2023-10-02T11:53:48Z</updated>
+    <link href="https://arxiv.org/abs/2310.02281v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2310.02281v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Speech Emotion recognition (SER) in call center conversations has emerged as a valuable tool for assessing the quality of interactions between clients and agents. In contrast to controlled laboratory environments, real-life conversations take place under uncontrolled conditions and are subject to contextual factors that influence the expression of emotions. In this paper, we present our approach to constructing a large-scale reallife dataset (CusEmo) for continuous SER in customer service call center conversations. We adopted the dimensional emotion annotation approach to capture the subtlety, complexity, and continuity of emotions in real-life call center conversations, while annotating contextual information. The study also addresses the challenges encountered during the application of the End-to-End (E2E) SER system to the dataset, including determining the appropriate label sampling rate and input segment length, as well as integrating contextual information (interlocutor's gender and empathy level) with different weights using multitask learning. The result shows that incorporating the empathy level information improved the model's performance.</summary>
+    <category term="eess.AS" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.AI" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.LG" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.SD" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2023-10-02T11:53:48Z</published>
+    <arxiv:primary_category term="eess.AS"/>
+    <arxiv:journal_ref>2023 11th International Conference on Affective Computing and Intelligent Interaction Workshops and Demos (ACIIW), Sep 2023, Boston (MA), United States</arxiv:journal_ref>
+    <author>
+      <name>Yajing Feng</name>
+      <arxiv:affiliation>CNRS-LISN</arxiv:affiliation>
+    </author>
+    <author>
+      <name>Laurence Devillers</name>
+      <arxiv:affiliation>CNRS-LISN, SU</arxiv:affiliation>
+    </author>
+  </entry>
+</feed>

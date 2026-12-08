@@ -31,6 +31,9 @@ class Composition:
     Exactly one of ``blocks`` and ``raw`` is set. ``raw`` maps a source to the
     exact query string to send to it; it exists so that queries written by
     hand (such as the legacy Publish or Perish queries) keep working.
+
+    ``pop_csv`` is the Publish or Perish export holding this query's results
+    for the ``gscholar_pop`` source, relative to the protocol file.
     """
 
     id: str
@@ -39,6 +42,7 @@ class Composition:
     rq: tuple[str, ...] = ()
     title: Optional[str] = None
     max_results: Optional[int] = None
+    pop_csv: Optional[str] = None
 
 
 @dataclass(frozen=True)

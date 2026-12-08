@@ -3,12 +3,15 @@
 # Check it and see the exact query each source receives:
 #   papervisor protocol validate --protocol examples/protocol.example.yaml
 #   papervisor protocol queries  --protocol examples/protocol.example.yaml
+#
+# Run the searches (write the output outside the repository):
+#   papervisor search --protocol examples/protocol.example.yaml --out ~/reviews/contact_center
 
 id: contact_center_ai          # letters, digits, '_', '.', '-'
 version: "1.0"                 # bump when the search strategy changes
 title: AI for real-time decisions in contact centers
 
-sources: [openalex, semantic_scholar, arxiv]
+sources: [openalex, semantic_scholar, arxiv]   # add gscholar_pop to import Publish or Perish exports
 year_from: 2015                # optional; either end may be left open
 year_to: 2025
 language: en                   # ISO 639-1; only OpenAlex can filter by it
@@ -38,6 +41,7 @@ queries:
     title: Real-time decision systems
     blocks: [setting, ai_methods, decisions]
     rq: [RQ1]
+    # pop_csv: pop/q1.csv      # Publish or Perish export for gscholar_pop, relative to this file
   q2:
     title: AI in contact centers, broad
     blocks: [setting, ai_methods]

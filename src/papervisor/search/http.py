@@ -1,0 +1,179 @@
+"""HTTP access for connectors: spacing between requests, retries, backoff."""
+
+import time
+from dataclasses import dataclass, field
+from datetime import timezone
+from email.utils import parsedate_to_datetime
+from typing import Any, Callable, Mapping, Optional
+
+import requests
+
+from .. import __version__
+
+USER_AGENT = f"papervisor/{__version__}"
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+SECRET_PARAMS = frozenset({"api_key", "mailto"})
+SECRET_HEADERS = frozenset({"x-api-key", "authorization"})
+
+
+class SearchError(RuntimeError):
+    """A source could not be queried; the message says why."""
+
+
+@dataclass
+class PoliteClient:
+    """GET requests that respect a source's rate limit and retry transient errors.
+
+    Requests are at least ``min_interval`` seconds apart. HTTP 429 and 5xx
+    responses, timeouts and connection errors are retried up to
+    ``max_retries`` times, waiting ``Retry-After`` when the server sends it,
+    otherwise ``backoff * 2**attempt`` seconds (at most ``max_backoff``).
+    A wait is kept as the earliest time of the next request, so it also
+    holds for the next ``get`` after the attempts ran out, and nothing waits
+    when no request follows. A ``Retry-After`` longer than
+    ``max_retry_after`` (a quota that resets hours later) ends the attempts
+    at once instead of stalling the run, and later calls fail without a
+    request until that time has passed.
+    Error messages never contain API keys or contact details.
+    ``sleep``, ``clock`` (monotonic) and ``wall_clock`` (Unix time, for
+    HTTP-date ``Retry-After`` values) are injectable so tests never wait.
+    """
+
+    min_interval: float
+    session: Any = field(default_factory=requests.Session)
+    max_retries: int = 5
+    backoff: float = 2.0
+    max_backoff: float = 60.0
+    max_retry_after: float = 300.0
+    timeout: float = 60.0
+    sleep: Callable[[float], None] = time.sleep
+    clock: Callable[[], float] = time.monotonic
+    wall_clock: Callable[[], float] = time.time
+    _last_request: Optional[float] = field(default=None, init=False, repr=False)
+    _not_before: float = field(default=float("-inf"), init=False, repr=False)
+    _blocked_until: float = field(default=float("-inf"), init=False, repr=False)
+
+    def get(
+        self,
+        url: str,
+        params: Optional[Mapping[str, Any]] = None,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> Any:
+        """Return the successful response, or raise SearchError."""
+        self._check_not_blocked()
+        merged = {"User-Agent": USER_AGENT, **(headers or {})}
+        secrets = _secrets(params, merged)
+        last_problem = ""
+        for attempt in range(self.max_retries + 1):
+            self._wait_for_slot()
+            try:
+                response = self.session.get(
+                    url, params=params, headers=merged, timeout=self.timeout
+                )
+            except (requests.ConnectionError, requests.Timeout) as exc:
+                # The exception text can hold the full URL, key included.
+                last_problem = type(exc).__name__
+                self._back_off(attempt, None)
+                continue
+            except requests.RequestException as exc:
+                # e.g. InvalidHeader, whose text holds the header (the key).
+                raise SearchError(
+                    f"request not sent ({type(exc).__name__}): check the API key "
+                    "and other settings for this source"
+                ) from None
+            if response.status_code not in RETRY_STATUSES:
+                return self._checked(response, secrets)
+            last_problem = f"HTTP {response.status_code}"
+            self._back_off(attempt, response.headers)
+        raise SearchError(
+            f"gave up after {self.max_retries + 1} attempts: {last_problem}"
+        )
+
+    def _check_not_blocked(self) -> None:
+        """Fail at once while a long server-requested wait is still running."""
+        remaining = self._blocked_until - self.clock()
+        if remaining > 0:
+            raise SearchError(
+                f"not retried: the server asked to wait {remaining:.0f} s more "
+                "(usage limit reached?); try again later or set an API key"
+            )
+
+    def _wait_for_slot(self) -> None:
+        """Sleep until the next request is allowed, then claim the slot."""
+        now = self.clock()
+        target = self._not_before
+        if self._last_request is not None:
+            target = max(target, self._last_request + self.min_interval)
+        if target > now:
+            self.sleep(target - now)
+            now = self.clock()
+        self._last_request = now
+
+    def _back_off(self, attempt: int, headers: Optional[Mapping[str, str]]) -> None:
+        """Set the earliest time of the next request after a failed attempt."""
+        requested = _retry_after(headers, self.wall_clock())
+        if requested is None:
+            delay = min(self.backoff * 2**attempt, self.max_backoff)
+        elif requested > self.max_retry_after:
+            self._blocked_until = self.clock() + requested
+            raise SearchError(
+                f"server asked to wait {requested:.0f} s before retrying "
+                "(usage limit reached?); try again later or set an API key"
+            )
+        else:
+            delay = requested
+        self._not_before = max(self._not_before, self.clock() + delay)
+
+    @staticmethod
+    def _checked(response: Any, secrets: "frozenset[str]") -> Any:
+        """Raise SearchError for a non-retryable error status."""
+        if response.status_code >= 400:
+            body = _short_body(response, secrets)
+            raise SearchError(f"HTTP {response.status_code}: {body}")
+        return response
+
+
+def _secrets(
+    params: Optional[Mapping[str, Any]], headers: Mapping[str, str]
+) -> "frozenset[str]":
+    """Return the secret values in a request: API keys and contact details."""
+    values = [v for k, v in (params or {}).items() if k in SECRET_PARAMS]
+    values += [v for k, v in headers.items() if k.lower() in SECRET_HEADERS]
+    return frozenset(str(v) for v in values if v)
+
+
+def redact(text: str, secrets: "frozenset[str]") -> str:
+    """Replace every secret value in ``text`` with ``***``."""
+    for secret in secrets:
+        text = text.replace(secret, "***")
+    return text
+
+
+def _retry_after(headers: Optional[Mapping[str, str]], now: float) -> Optional[float]:
+    """Return the ``Retry-After`` delay in seconds: a number or an HTTP-date.
+
+    ``now`` is the current Unix time, to turn a date into a delay.
+    """
+    if not headers:
+        return None
+    value = {k.lower(): v for k, v in headers.items()}.get("retry-after", "")
+    value = value.strip()
+    if not value:
+        return None
+    try:
+        return max(float(value), 0.0)
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:  # "-0000": HTTP-dates are always UTC
+        when = when.replace(tzinfo=timezone.utc)
+    return max(when.timestamp() - now, 0.0)
+
+
+def _short_body(response: Any, secrets: "frozenset[str]", limit: int = 300) -> str:
+    """Return the start of a response body, secrets redacted before cutting."""
+    text = redact(getattr(response, "text", "") or "", secrets)
+    return " ".join(text.split())[:limit]

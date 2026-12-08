@@ -2,8 +2,9 @@
 
 Each source has its own boolean syntax:
 
-- OpenAlex ``search``: ``AND`` / ``OR`` in capitals, quoted phrases,
-  parentheses. Years and language go in the ``filter`` parameter.
+- OpenAlex: ``AND`` / ``OR`` in capitals, quoted phrases, parentheses, sent
+  as the ``title_and_abstract.search`` filter (the ``search`` parameter would
+  also match full texts) together with the year and language filters.
 - Semantic Scholar bulk search (``/paper/search/bulk``): ``+`` for AND, ``|``
   for OR, quoted phrases, parentheses. Years go in the ``year`` parameter;
   there is no language filter.
@@ -32,6 +33,7 @@ from .model import (
     Protocol,
 )
 
+OPENALEX_SEARCH_FILTER = "title_and_abstract.search"
 ARXIV_FIRST_YEAR = 1991
 ARXIV_LAST_YEAR = 2099
 _OPERATOR_WORDS = frozenset({"AND", "OR", "NOT", "ANDNOT"})
@@ -94,7 +96,7 @@ def build_source_queries(
     Raises:
         ValueError: if a requested source is not in the protocol.
     """
-    selected = protocol.sources if sources is None else tuple(sources)
+    selected = protocol.sources if sources is None else tuple(dict.fromkeys(sources))
     unknown = [source for source in selected if source not in protocol.sources]
     if unknown:
         raise ValueError(
@@ -151,6 +153,8 @@ def _build(protocol: Protocol, composition: Composition, source: str) -> SourceQ
     if source == ARXIV:
         query = _with_arxiv_dates(query, protocol)
     filters, not_applied = _FILTERS[source](protocol)
+    if source == OPENALEX:
+        filters = _with_openalex_search(query, filters)
     return SourceQuery(
         source=source,
         query_id=composition.id,
@@ -201,6 +205,18 @@ def _openalex_filters(protocol: Protocol) -> _Filters:
     if protocol.language:
         parts.append(f"language:{protocol.language}")
     return ({"filter": ",".join(parts)} if parts else {}), ()
+
+
+def _with_openalex_search(query: str, filters: dict[str, str]) -> dict[str, str]:
+    """Put the search expression first in OpenAlex's ``filter`` parameter.
+
+    ``title_and_abstract.search`` takes the same boolean syntax as the
+    ``search`` parameter but, unlike it, does not match full texts.
+    """
+    parts = [f"{OPENALEX_SEARCH_FILTER}:{query}"]
+    if filters.get("filter"):
+        parts.append(filters["filter"])
+    return {"filter": ",".join(parts)}
 
 
 def _semantic_scholar_filters(protocol: Protocol) -> _Filters:

@@ -6,6 +6,7 @@ from typing import Dict, Any
 
 from .core import Papervisor
 from .protocol.commands import register_protocol_parser, run_protocol_command
+from .search.commands import register_search_parser, run_search_command
 from .web.models.download_models import DownloadStatus
 
 
@@ -126,6 +127,7 @@ def main() -> None:
 
     # Review protocol commands (no project data directory needed)
     register_protocol_parser(subparsers)
+    register_search_parser(subparsers)
 
     args = parser.parse_args()
 
@@ -135,6 +137,9 @@ def main() -> None:
 
     if args.command == "protocol":
         sys.exit(run_protocol_command(args))
+
+    if args.command == "search":
+        sys.exit(run_search_command(args))
 
     try:
         papervisor = Papervisor(args.data_dir)

@@ -276,7 +276,13 @@ def test_query_strings_per_source() -> None:
     assert by_source["gscholar_pop"].query == (
         '("call center" OR "contact center") AND optimization'
     )
-    assert all(q.filters == {} and q.not_applied == () for q in by_source.values())
+    assert by_source["openalex"].filters == {
+        "filter": 'title_and_abstract.search:("call center" OR "contact center") '
+        "AND optimization"
+    }
+    others = [q for s, q in by_source.items() if s != "openalex"]
+    assert all(q.filters == {} for q in others)
+    assert all(q.not_applied == () for q in by_source.values())
 
 
 @pytest.mark.parametrize(
@@ -297,10 +303,14 @@ def test_terms_with_special_characters_are_quoted(term: str, rendered: str) -> N
 def test_year_and_language_filters() -> None:
     """Years and language map to each source's own mechanism."""
     by_source = queries_by_source(minimal(year_from=2015, year_to=2024, language="EN"))
-    assert by_source["openalex"].filters == {
-        "filter": "from_publication_date:2015-01-01,"
-        "to_publication_date:2024-12-31,language:en"
-    }
+    assert (
+        by_source["openalex"]
+        .filters["filter"]
+        .endswith(
+            ",from_publication_date:2015-01-01,"
+            "to_publication_date:2024-12-31,language:en"
+        )
+    )
     assert by_source["openalex"].not_applied == ()
     assert by_source["semantic_scholar"].filters == {"year": "2015-2024"}
     assert by_source["arxiv"].query.endswith(
@@ -319,9 +329,11 @@ def test_open_ended_year_ranges() -> None:
     """Only one end of the year range may be given."""
     by_source = queries_by_source(minimal(year_from=2018))
     assert by_source["semantic_scholar"].filters == {"year": "2018-"}
-    assert by_source["openalex"].filters == {
-        "filter": "from_publication_date:2018-01-01"
-    }
+    assert (
+        by_source["openalex"]
+        .filters["filter"]
+        .endswith(",from_publication_date:2018-01-01")
+    )
     assert "[201801010000 TO 209912312359]" in by_source["arxiv"].query
     assert queries_by_source(minimal(year_to=2020))["semantic_scholar"].filters == {
         "year": "-2020"
@@ -514,3 +526,30 @@ def test_legacy_folder_name_must_be_a_valid_id(tmp_path: Path) -> None:
     assert any(
         e.startswith("project_info.project_id: is missing") for e in info.value.errors
     )
+
+
+# --- additions for #32 --------------------------------------------------------
+
+
+def test_commas_are_rejected_in_terms_and_raw_openalex_queries() -> None:
+    """OpenAlex gets the query inside a comma-separated filter parameter."""
+    data = minimal(
+        blocks={"b": ["speech, automatic"]}, queries={"q1": {"blocks": ["b"]}}
+    )
+    assert any(e.startswith("blocks.b[0]:") for e in errors_of(data))
+    raw = {"openalex": "a, b", "arxiv": "all:a"}
+    errors = errors_of(
+        minimal(sources=["openalex", "arxiv"], queries={"q1": {"raw": raw}})
+    )
+    assert any(
+        e.startswith("queries.q1.raw.openalex: must not contain commas") for e in errors
+    )
+
+
+def test_pop_csv_is_kept_and_legacy_results_file_maps_to_it() -> None:
+    """gscholar_pop queries point at their Publish or Perish export."""
+    spec = {"blocks": ["setting"], "pop_csv": "exports/q1.csv"}
+    protocol = parse_protocol(minimal(queries={"q1": spec}))
+    assert protocol.queries["q1"].pop_csv == "exports/q1.csv"
+    legacy = load_protocol(DEMO_LEGACY)
+    assert legacy.queries["q1"].pop_csv == "results/q1.csv"

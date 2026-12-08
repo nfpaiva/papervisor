@@ -10,6 +10,7 @@ from ..identifiers import normalize_doi
 from .legacy import protocol_from_search_queries
 from .model import (
     DEFAULT_MAX_RESULTS,
+    OPENALEX,
     SUPPORTED_SOURCES,
     Composition,
     Protocol,
@@ -18,7 +19,9 @@ from .model import (
 from .validation import SLUG_HINT, SLUG_PATTERN, ErrorCollector, ProtocolError
 
 LANGUAGE_PATTERN = re.compile(r"\A[a-z]{2}\Z")
-FORBIDDEN_TERM_CHARS = frozenset('"()')
+# Quotes and parentheses are generated per source; a comma would split
+# OpenAlex's filter parameter, which carries the search expression.
+FORBIDDEN_TERM_CHARS = frozenset('"(),')
 YEAR_MIN, YEAR_MAX = 1800, 2100
 
 TOP_LEVEL_KEYS = frozenset(
@@ -36,7 +39,7 @@ TOP_LEVEL_KEYS = frozenset(
         "seeds",
     }
 )
-QUERY_KEYS = frozenset({"blocks", "raw", "rq", "title", "max_results"})
+QUERY_KEYS = frozenset({"blocks", "raw", "rq", "title", "max_results", "pop_csv"})
 SEED_KEYS = frozenset({"doi", "title", "year"})
 
 
@@ -251,8 +254,8 @@ def _term_problem(term: Any) -> Optional[str]:
         return "must not be empty"
     if FORBIDDEN_TERM_CHARS & set(term):
         return (
-            f"{term!r} must not contain quotes or parentheses; write the phrase "
-            "plainly, quoting and grouping are generated for each source"
+            f"{term!r} must not contain quotes, parentheses or commas; write the "
+            "phrase plainly, quoting and grouping are generated for each source"
         )
     return None
 
@@ -298,6 +301,7 @@ def _parse_composition(
         max_results=_parse_positive_int(
             spec.get("max_results"), f"{where}.max_results", errors
         ),
+        pop_csv=_parse_optional_text(spec.get("pop_csv"), f"{where}.pop_csv", errors),
     )
 
 
@@ -342,6 +346,12 @@ def _parse_raw(
             errors.add(f"{where}.{source}", f"{source!r} is not listed in 'sources'")
         elif not isinstance(text, str) or not text.strip():
             errors.add(f"{where}.{source}", "must be a non-empty query string")
+        elif source == OPENALEX and "," in text:
+            errors.add(
+                f"{where}.{source}",
+                "must not contain commas: OpenAlex receives the query inside its "
+                "comma-separated filter parameter",
+            )
         else:
             raw[source] = text.strip()
     missing = [source for source in sources if source not in value]

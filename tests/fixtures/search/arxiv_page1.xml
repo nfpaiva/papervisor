@@ -1,0 +1,91 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<feed xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:arxiv="http://arxiv.org/schemas/atom" xmlns="http://www.w3.org/2005/Atom">
+  <id>https://arxiv.org/api/zOXhWK4cma7yE137PrWaHdWaukA</id>
+  <title>arXiv Query: search_query=(all:"call center" OR all:"contact center") AND (all:"machine learning" OR all:optimization) AND submittedDate:"201501010000 TO 202512312359"&amp;id_list=&amp;start=0&amp;max_results=3</title>
+  <updated>2026-12-08T20:56:51Z</updated>
+  <link href="https://arxiv.org/api/query?search_query=(all:%22call+center%22+OR+all:%22contact+center%22)+AND+((all:%22machine+learning%22+OR+all:optimization)+AND+submittedDate:%22201501010000+TO+202512312359%22)&amp;start=0&amp;max_results=3&amp;id_list=" type="application/atom+xml"/>
+  <opensearch:itemsPerPage>3</opensearch:itemsPerPage>
+  <opensearch:totalResults>88</opensearch:totalResults>
+  <opensearch:startIndex>0</opensearch:startIndex>
+  <entry>
+    <id>http://arxiv.org/abs/2305.08594v2</id>
+    <title>Improving Customer Experience in Call Centers with Intelligent Customer-Agent Pairing</title>
+    <updated>2023-05-25T08:00:14Z</updated>
+    <link href="https://arxiv.org/abs/2305.08594v2" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2305.08594v2" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Customer experience plays a critical role for a profitable organisation or company. A satisfied customer for a company corresponds to higher rates of customer retention, and better representation in the market. One way to improve customer experience is to optimize the functionality of its call center. In this work, we have collaborated with the largest provider of telecommunications and Internet access in the country, and we formulate the customer-agent pairing problem as a machine learning problem. The proposed learning-based method causes a significant improvement in performance of about $215\%$ compared to a rule-based method.</summary>
+    <category term="cs.LG" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2023-05-15T12:19:13Z</published>
+    <arxiv:primary_category term="cs.LG"/>
+    <author>
+      <name>S. Filippou</name>
+    </author>
+    <author>
+      <name>A. Tsiartas</name>
+    </author>
+    <author>
+      <name>P. Hadjineophytou</name>
+    </author>
+    <author>
+      <name>S. Christofides</name>
+    </author>
+    <author>
+      <name>K. Malialis</name>
+    </author>
+    <author>
+      <name>C. G. Panayiotou</name>
+    </author>
+    <arxiv:doi>10.1007/978-3-031-34111-3_19</arxiv:doi>
+    <link rel="related" href="https://doi.org/10.1007/978-3-031-34111-3_19" title="doi"/>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2101.10122v1</id>
+    <title>A practice-oriented overview of call center workforce planning</title>
+    <updated>2021-01-21T12:15:48Z</updated>
+    <link href="https://arxiv.org/abs/2101.10122v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2101.10122v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>We give an overview of the practice and science of call center workforce planning, where we evaluate the commonly used methods by their quality and the theory by its applicability. As such this paper is useful for developers and consultants interested in the background and advanced methodology of workforce management, and for researchers interested in practically relevant science.</summary>
+    <category term="cs.CY" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="math.OC" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2021-01-21T12:15:48Z</published>
+    <arxiv:primary_category term="cs.CY"/>
+    <author>
+      <name>Ger Koole</name>
+    </author>
+    <author>
+      <name>Siqao Li</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2305.17619v1</id>
+    <title>AI Coach Assist: An Automated Approach for Call Recommendation in Contact Centers for Agent Coaching</title>
+    <updated>2023-05-28T03:29:59Z</updated>
+    <link href="https://arxiv.org/abs/2305.17619v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2305.17619v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>In recent years, the utilization of Artificial Intelligence (AI) in the contact center industry is on the rise. One area where AI can have a significant impact is in the coaching of contact center agents. By analyzing call transcripts using Natural Language Processing (NLP) techniques, it would be possible to quickly determine which calls are most relevant for coaching purposes. In this paper, we present AI Coach Assist, which leverages the pre-trained transformer-based language models to determine whether a given call is coachable or not based on the quality assurance (QA) questions asked by the contact center managers or supervisors. The system was trained and evaluated on a large dataset collected from real-world contact centers and provides an effective way to recommend calls to the contact center managers that are more likely to contain coachable moments. Our experimental findings demonstrate the potential of AI Coach Assist to improve the coaching process, resulting in enhancing the performance of contact center agents.</summary>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.AI" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.LG" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2023-05-28T03:29:59Z</published>
+    <arxiv:comment>ACL 2023 Industry Track</arxiv:comment>
+    <arxiv:primary_category term="cs.CL"/>
+    <author>
+      <name>Md Tahmid Rahman Laskar</name>
+    </author>
+    <author>
+      <name>Cheng Chen</name>
+    </author>
+    <author>
+      <name>Xue-Yong Fu</name>
+    </author>
+    <author>
+      <name>Mahsa Azizi</name>
+    </author>
+    <author>
+      <name>Shashi Bhushan</name>
+    </author>
+    <author>
+      <name>Simon Corston-Oliver</name>
+    </author>
+  </entry>
+</feed>

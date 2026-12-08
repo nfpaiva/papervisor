@@ -82,7 +82,14 @@ def _composition_from_entry(
         raw={GSCHOLAR_POP: query.strip()},
         title=_text(entry.get("topic")),
         max_results=_max_results(entry),
+        pop_csv=_results_path(entry),
     )
+
+
+def _results_path(entry: Mapping[str, Any]) -> Optional[str]:
+    """Return the query's Publish or Perish export, under ``results/``."""
+    results_file = _text(entry.get("results_file"))
+    return f"results/{results_file}" if results_file else None
 
 
 def _filters(entry: Mapping[str, Any]) -> Mapping[str, Any]:
