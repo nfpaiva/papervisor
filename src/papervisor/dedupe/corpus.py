@@ -53,7 +53,7 @@ def load_runs(out_dir: Path, protocol_id: str) -> RunRecords:
             continue
         result.runs.append(run_dir.name)
         for path in sorted(run_dir.glob("*/*/records.jsonl")):
-            result.records.extend(upgrade_arxiv(r) for r in read_jsonl(path))
+            result.records.extend(upgrade_record(r) for r in read_jsonl(path))
     if foreign:
         raise DedupeError(
             f"runs from another protocol than {protocol_id!r} in {out_dir}: "
@@ -62,7 +62,37 @@ def load_runs(out_dir: Path, protocol_id: str) -> RunRecords:
     return result
 
 
-def upgrade_arxiv(record: Dict[str, Any]) -> Dict[str, Any]:
+def upgrade_record(record: Dict[str, Any]) -> Dict[str, Any]:
+    """Bring a record from an older run in line with what connectors now write."""
+    return _upgrade_semantic_scholar(_upgrade_arxiv(record))
+
+
+def _found_by(record: Dict[str, Any], source: str) -> bool:
+    """Whether ``source`` found the record."""
+    return any(f.get("source") == source for f in record.get("found_by") or [])
+
+
+def _upgrade_semantic_scholar(record: Dict[str, Any]) -> Dict[str, Any]:
+    """Flag as a preprint a Semantic Scholar paper whose only DOI is arXiv's.
+
+    Runs made before #33 flagged such papers as published, which kept them
+    from being linked to their journal version.
+    """
+    arxiv_id = (record.get("source_ids") or {}).get("arxiv")
+    doi = str(record.get("doi") or "").lower()
+    venue = str(record.get("venue") or "").lower()
+    if (
+        _found_by(record, "semantic_scholar")
+        and arxiv_id
+        and not record.get("is_preprint")
+        and (not doi or doi.startswith("10.48550/arxiv."))
+        and (not venue or "arxiv" in venue)
+    ):
+        return {**record, "is_preprint": True}
+    return record
+
+
+def _upgrade_arxiv(record: Dict[str, Any]) -> Dict[str, Any]:
     """Give an arXiv record from an older run arXiv's DOI, as runs now do.
 
     Runs made before #33 stored the published version's DOI on arXiv
@@ -71,9 +101,10 @@ def upgrade_arxiv(record: Dict[str, Any]) -> Dict[str, Any]:
     now writes it.
     """
     arxiv_id = (record.get("source_ids") or {}).get("arxiv")
-    from_arxiv = any(f.get("source") == "arxiv" for f in record.get("found_by") or [])
     doi = record.get("doi")
-    if not (from_arxiv and arxiv_id) or (doi or "").lower() == arxiv_doi(arxiv_id):
+    if not (_found_by(record, "arxiv") and arxiv_id) or (
+        doi or ""
+    ).lower() == arxiv_doi(arxiv_id):
         return record
     related = list(record.get("related") or [])
     if doi:

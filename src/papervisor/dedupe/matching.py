@@ -181,22 +181,48 @@ def cluster(items: List[Item]) -> Clustering:
 
 
 def _seen_before_pairs(items: List[Item], _: "_Groups") -> List[Tuple[int, int]]:
-    """New records that replay a corpus record (see the module docstring)."""
-    corpus_by_key: Dict[str, int] = {}
+    """New records that replay a corpus record (see the module docstring).
+
+    Several corpus records can share a key (two author-less "Introduction"
+    rows of one export). Each occurrence (run, source, query) claims one
+    compatible corpus record, in order, so rereading a run maps its rows
+    back one to one instead of piling them into the first record.
+    """
+    candidates: Dict[str, List[int]] = {}
     for index, item in enumerate(items):
         if item.existing:
-            for key in sorted(item.seen_keys()):
-                corpus_by_key.setdefault(key, index)
+            for key in item.seen_keys():
+                candidates.setdefault(key, []).append(index)
+    claimed: Set[Tuple[int, Tuple[str, ...]]] = set()
     pairs = []
     for index, item in enumerate(items):
         if item.existing:
             continue
-        for key in sorted(item.seen_keys()):
-            match = corpus_by_key.get(key)
-            if match is not None and _compatible(items[match], item):
-                pairs.append((match, index))
-                break
+        match = _claim(item, candidates, claimed, items)
+        if match is not None:
+            pairs.append((match, index))
     return pairs
+
+
+def _claim(
+    item: Item,
+    candidates: Dict[str, List[int]],
+    claimed: Set[Tuple[int, Tuple[str, ...]]],
+    items: List[Item],
+) -> Optional[int]:
+    """The first compatible corpus record not yet claimed by this occurrence."""
+    occurrence = tuple(
+        str(entry.get(name))
+        for entry in item.data.get("found_by") or []
+        for name in ("run", "source", "query_id")
+    )
+    for key in sorted(item.seen_keys()):
+        for candidate in candidates.get(key, []):
+            slot = (candidate, occurrence)
+            if slot not in claimed and _compatible(items[candidate], item):
+                claimed.add(slot)
+                return candidate
+    return None
 
 
 def _compatible(first: Item, second: Item) -> bool:

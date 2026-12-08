@@ -430,6 +430,47 @@ def test_a_failed_write_keeps_the_previous_file(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == [target]
 
 
+def test_rows_sharing_every_key_map_back_one_to_one(tmp_path: Path) -> None:
+    """Two author-less rows of one export: each rerun maps each row to its record."""
+    rows = [
+        rec("gscholar_pop", title="Introduction", year=2020, venue="Book A"),
+        rec("gscholar_pop", title="Introduction", year=2020, venue="Book B"),
+    ]
+    add_run(tmp_path, "r1", rows)
+    dedupe(tmp_path)
+    first = corpus(tmp_path)
+    dedupe(tmp_path)
+    assert corpus(tmp_path) == first
+    assert [r["venue"] for r in first] == ["Book A", "Book B"]
+
+
+def test_older_semantic_scholar_preprint_flags_are_corrected(tmp_path: Path) -> None:
+    """An S2 paper with only arXiv's DOI, saved as published, is a preprint."""
+    add_run(
+        tmp_path,
+        "r1",
+        [
+            rec(
+                "semantic_scholar",
+                doi="10.48550/arxiv.2101.6",
+                year=2020,
+                venue="arXiv.org",
+                source_ids={"arxiv": "2101.6"},
+            ),
+            rec(
+                "openalex",
+                doi="10.1000/pub",
+                year=2021,
+                source_ids={"openalex": "W9", "arxiv": "2101.6"},
+            ),
+        ],
+    )
+    dedupe(tmp_path)
+    records = {r["is_preprint"]: r for r in corpus(tmp_path)}
+    assert records[True]["related"][0]["record_id"] == "doi:10.1000/pub"
+    assert records[False]["related"][0]["relation"] == "published_as"
+
+
 def test_two_preprints_with_the_same_arxiv_id_merge(tmp_path: Path) -> None:
     """OpenAlex's and arXiv's copies of one preprint are one record."""
     add_run(
