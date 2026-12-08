@@ -7,7 +7,6 @@ paging past the first page is refused, so this connector falls back to page
 numbers (OpenAlex caps those at 10,000 results).
 """
 
-import json
 from typing import Any, Dict, Iterator, List, Optional
 
 from ..protocol.queries import SourceQuery
@@ -40,12 +39,13 @@ class OpenAlexConnector:
         returned = 0
         page_number = 1
         while returned < query.max_results:
-            data = self._fetch(params, api_key)
+            response = self._fetch(params, api_key)
+            data: Dict[str, Any] = response.json()
             records = [work_to_record(work) for work in data.get("results", [])]
             returned += len(records)
             meta = data.get("meta", {})
             yield Page(
-                raw=json.dumps(data, ensure_ascii=False).encode("utf-8"),
+                raw=response.content,
                 raw_ext="json",
                 records=records,
                 total_available=to_int(meta.get("count")),
@@ -70,11 +70,10 @@ class OpenAlexConnector:
             params["mailto"] = contact
         return params
 
-    def _fetch(self, params: Dict[str, Any], api_key: str) -> Dict[str, Any]:
+    def _fetch(self, params: Dict[str, Any], api_key: str) -> Any:
         """Request one page, adding the API key only to the request itself."""
         sent = {**params, "api_key": api_key} if api_key else params
-        data: Dict[str, Any] = self.client.get(API_URL, params=sent).json()
-        return data
+        return self.client.get(API_URL, params=sent)
 
 
 def _advance(
@@ -86,7 +85,11 @@ def _advance(
         params["cursor"] = cursor
         return bool(cursor)
     params["page"] = page_number
-    return (page_number - 1) * int(params["per-page"]) < MAX_PAGE_PAGING_RESULTS
+    offset = (page_number - 1) * int(params["per-page"])
+    total = to_int(meta.get("count"))
+    if total is not None and offset >= total:
+        return False
+    return offset < MAX_PAGE_PAGING_RESULTS
 
 
 def _public(params: Dict[str, Any]) -> Dict[str, Any]:

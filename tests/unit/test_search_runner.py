@@ -188,6 +188,14 @@ def test_source_selection(tmp_path: Path) -> None:
     assert len(connectors["arxiv"].seen) == 2
 
 
+def test_repeated_source_runs_once(tmp_path: Path) -> None:
+    """--source arxiv --source arxiv searches arXiv once per query."""
+    connectors = {s: FakeConnector(s) for s in ("openalex", "arxiv")}
+    result = run(tmp_path, connectors, sources=["arxiv", "arxiv"])
+    assert len(connectors["arxiv"].seen) == 2
+    assert len(result.outcomes) == 2
+
+
 def test_record_ids_ignore_case_accents_and_punctuation() -> None:
     """Title-based ids are stable across trivial differences."""
     assert normalize_title("  Réal-Time  Decisions! ") == "real time decisions"

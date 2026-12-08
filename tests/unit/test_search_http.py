@@ -125,3 +125,45 @@ def test_client_errors_are_not_retried() -> None:
     with pytest.raises(SearchError, match="HTTP 400: bad query syntax"):
         client.get("https://x")
     assert len(session.calls) == 1
+
+
+def test_long_retry_after_fails_at_once() -> None:
+    """A Retry-After beyond max_retry_after (an exhausted quota) is not waited out."""
+    client, session, fake_time = make_client(
+        [FakeResponse(429, {"Retry-After": "3600"})], min_interval=0
+    )
+    with pytest.raises(SearchError, match="asked to wait 3600 s"):
+        client.get("https://x")
+    assert fake_time.sleeps == [] and len(session.calls) == 1
+
+
+def test_retry_after_is_not_cut_to_max_backoff() -> None:
+    """The server's delay is honoured even when it exceeds max_backoff."""
+    client, _, fake_time = make_client(
+        [FakeResponse(429, {"Retry-After": "120"}), FakeResponse(200)],
+        min_interval=0,
+        max_backoff=60.0,
+    )
+    client.get("https://x")
+    assert fake_time.sleeps == [120.0]
+
+
+def test_errors_never_contain_secrets() -> None:
+    """Keys and contact details are kept out of every error message."""
+    url_error = requests.ConnectionError("https://x?api_key=KEY123&mailto=me@x.org")
+    client, _, _ = make_client([url_error], min_interval=0, max_retries=0)
+    with pytest.raises(SearchError) as info:
+        client.get("https://x", params={"api_key": "KEY123", "mailto": "me@x.org"})
+    assert str(info.value) == "gave up after 1 attempts: ConnectionError"
+
+    echo = FakeResponse(403, text="invalid key KEY123 for HDR456 me@x.org")
+    client, _, _ = make_client([echo], min_interval=0)
+    with pytest.raises(SearchError) as info:
+        client.get(
+            "https://x",
+            params={"api_key": "KEY123", "mailto": "me@x.org"},
+            headers={"x-api-key": "HDR456"},
+        )
+    message = str(info.value)
+    assert "KEY123" not in message and "HDR456" not in message
+    assert "me@x.org" not in message and "invalid key ***" in message

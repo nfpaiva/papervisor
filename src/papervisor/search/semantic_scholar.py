@@ -10,7 +10,6 @@ call. Its query syntax: ``+`` AND, ``|`` OR, ``"..."`` phrase, parentheses
 (checked against the live API while building #32).
 """
 
-import json
 from typing import Any, Dict, Iterator, Optional
 
 from ..protocol.queries import SourceQuery
@@ -46,7 +45,7 @@ class SemanticScholarConnector:
             records = [paper_to_record(p) for p in data.get("data") or []]
             returned += len(records)
             yield Page(
-                raw=json.dumps(data, ensure_ascii=False).encode("utf-8"),
+                raw=response.content,
                 raw_ext="json",
                 records=records,
                 total_available=to_int(data.get("total")),

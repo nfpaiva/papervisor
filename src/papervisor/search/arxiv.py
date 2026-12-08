@@ -15,7 +15,7 @@ from defusedxml import ElementTree
 
 from ..protocol.queries import SourceQuery
 from .base import Page, SearchContext
-from .http import PoliteClient
+from .http import PoliteClient, SearchError
 from .records import Record, clean_text, to_int
 
 API_URL = "https://export.arxiv.org/api/query"
@@ -61,7 +61,10 @@ class ArxivConnector:
 
 def parse_feed(content: bytes) -> "tuple[List[Record], Optional[int]]":
     """Return the records in an arXiv Atom feed and its total result count."""
-    root = ElementTree.fromstring(content)
+    try:
+        root = ElementTree.fromstring(content)
+    except ElementTree.ParseError as exc:
+        raise SearchError(f"arXiv returned malformed XML: {exc}") from exc
     total = to_int(root.findtext("opensearch:totalResults", namespaces=NS))
     entries = root.findall("atom:entry", NS)
     return [entry_to_record(entry) for entry in entries], total

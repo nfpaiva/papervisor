@@ -15,6 +15,7 @@ from papervisor.search import (
     PoliteClient,
     PublishOrPerishConnector,
     SearchContext,
+    SearchError,
     SemanticScholarConnector,
 )
 from papervisor.search.openalex import abstract_from_index
@@ -33,7 +34,10 @@ class FakeResponse:
         self.status_code = 200
         self.headers: Dict[str, str] = {}
         self._body = body
-        self.content = body if isinstance(body, bytes) else json.dumps(body).encode()
+        # Indented, like a real server's bytes and unlike a re-serialisation.
+        self.content = (
+            body if isinstance(body, bytes) else json.dumps(body, indent=1).encode()
+        )
         self.text = self.content.decode("utf-8")
 
     def json(self) -> Any:
@@ -104,6 +108,43 @@ def test_openalex_without_key_pages_by_number() -> None:
     )
     assert first["params"]["per-page"] == 6
     assert pages[0].total_available == 278
+
+
+def test_openalex_without_key_stops_at_the_reported_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No page is requested past meta.count, even below max_results."""
+    monkeypatch.setattr("papervisor.search.openalex.PER_PAGE", 3)
+    bodies = openalex_pages()
+    for body in bodies:
+        body["meta"]["count"] = 6
+    client, session = client_for(bodies)
+    query = source_query("openalex", max_results=100)
+    pages = list(OpenAlexConnector(client).search(query, context()))
+    assert len(pages) == 2 and len(session.calls) == 2
+
+
+def test_raw_pages_are_the_bytes_received() -> None:
+    """Raw archives keep each response exactly as the server sent it."""
+    bodies = openalex_pages()
+    client, session = client_for(bodies[:1])
+    page = next(OpenAlexConnector(client).search(source_query("openalex"), context()))
+    assert page.raw == json.dumps(bodies[0], indent=1).encode()
+    s2 = s2_pages()[1]
+    client, _ = client_for([s2])
+    page = next(
+        SemanticScholarConnector(client).search(
+            source_query("semantic_scholar"), context()
+        )
+    )
+    assert page.raw == json.dumps(s2, indent=1).encode()
+
+
+def test_arxiv_malformed_feed_is_a_search_error() -> None:
+    """A truncated Atom response fails the query, not the whole run."""
+    client, _ = client_for([b"<feed><entry>"])
+    with pytest.raises(SearchError, match="malformed XML"):
+        list(ArxivConnector(client).search(source_query("arxiv"), context()))
 
 
 def test_openalex_with_key_uses_cursor_and_hides_key(monkeypatch: Any) -> None:

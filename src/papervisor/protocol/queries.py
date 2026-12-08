@@ -96,7 +96,7 @@ def build_source_queries(
     Raises:
         ValueError: if a requested source is not in the protocol.
     """
-    selected = protocol.sources if sources is None else tuple(sources)
+    selected = protocol.sources if sources is None else tuple(dict.fromkeys(sources))
     unknown = [source for source in selected if source not in protocol.sources]
     if unknown:
         raise ValueError(

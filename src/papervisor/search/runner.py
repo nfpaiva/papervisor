@@ -81,6 +81,8 @@ def run_search(
 ) -> RunResult:
     """Run the protocol's searches and write the run under ``out_dir/runs``."""
     started = now or datetime.now(timezone.utc)
+    if sources is not None:
+        sources = list(dict.fromkeys(sources))  # --source a --source a runs a once
     run_id, run_dir = _new_run_dir(Path(out_dir), started)
     queries = build_source_queries(protocol, sources)
     environment = dict(os.environ if env is None else env)
