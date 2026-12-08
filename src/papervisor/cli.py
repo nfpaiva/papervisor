@@ -5,6 +5,7 @@ import sys
 from typing import Dict, Any
 
 from .core import Papervisor
+from .dedupe.commands import register_dedupe_parser, run_dedupe_command
 from .protocol.commands import register_protocol_parser, run_protocol_command
 from .search.commands import register_search_parser, run_search_command
 from .web.models.download_models import DownloadStatus
@@ -128,6 +129,7 @@ def main() -> None:
     # Review protocol commands (no project data directory needed)
     register_protocol_parser(subparsers)
     register_search_parser(subparsers)
+    register_dedupe_parser(subparsers)
 
     args = parser.parse_args()
 
@@ -140,6 +142,9 @@ def main() -> None:
 
     if args.command == "search":
         sys.exit(run_search_command(args))
+
+    if args.command == "dedupe":
+        sys.exit(run_dedupe_command(args))
 
     try:
         papervisor = Papervisor(args.data_dir)

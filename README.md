@@ -97,7 +97,30 @@ Each run goes to a new `runs/{timestamp}/` folder under `--out`: the raw respons
 
 API keys are read from the environment only and are never written to `run.json`. `PAPERVISOR_CONTACT_EMAIL`, if set, is sent to OpenAlex as `mailto` and is not recorded either. See [.env.example](.env.example).
 
-Merging the runs into a deduplicated corpus comes next ([#33](https://github.com/nfpaiva/papervisor/issues/33)).
+#### Building the corpus
+
+```bash
+# Merge the records of every run in --out into corpus.jsonl (--dry-run to only print the counts)
+papervisor dedupe --protocol path/to/protocol.yaml --out ~/reviews/my_review
+```
+
+`corpus.jsonl` holds one record per publication, and `corpus.csv` is the same records as a flat table. Records are matched, strongest rule first:
+
+1. **DOI**, after normalisation (case, `https://doi.org/`, `doi:`).
+2. **Source id**: the same OpenAlex work, Semantic Scholar paper or arXiv id.
+3. **Title and year**: the same title, ignoring case, accents, punctuation and spacing, for titles of at least three words.
+4. **Title and first author**: years may differ by one (online-first vs issue year).
+
+Each merged record takes its fields from the most complete source and fills the gaps from the others. `found_by` lists every source, query and run that found it.
+
+- **Preprints:** an arXiv preprint and its published version stay two records, each pointing to the other in `related` (`preprint_of` / `published_as`).
+- **Different DOIs** are never merged. Neither are two records already in the corpus. Such pairs are listed as possible duplicates for a person to check.
+
+Rerun `dedupe` after every new search. Records already in the corpus are never dropped, and keep their `record_id` (an id that changed, say once a DOI turned up, is kept in `aliases`), their screening fields and any field another tool added. Running it twice on the same runs gives the same file.
+
+`dedupe_report.md` lists the merges between records with different ids (for spot checks), the preprint links and the possible duplicates. `dedupe_report.json` has the same data, with the counts, for tools.
+
+Export and PRISMA counts come next ([#35](https://github.com/nfpaiva/papervisor/issues/35)).
 
 ---
 
