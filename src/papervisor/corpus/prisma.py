@@ -40,10 +40,13 @@ def compute_prisma(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     screened = searched + snowballed
     decisions = [current_decisions(record) for record in screened]
     title_abstract = _stage(decisions, TITLE_ABSTRACT)
+    # Sought: passed title/abstract, or already given a full-text decision
+    # (which implies it passed, even without a recorded title/abstract one).
     sought = [
         (record, d)
         for record, d in zip(screened, decisions)
-        if d.get(TITLE_ABSTRACT, {}).get("decision") in (INCLUDE, BORDERLINE)
+        if FULL_TEXT in d
+        or d.get(TITLE_ABSTRACT, {}).get("decision") in (INCLUDE, BORDERLINE)
     ]
     # A report that could not be retrieved leaves the flow (PRISMA's "not
     # retrieved" box), unless it was assessed after all.

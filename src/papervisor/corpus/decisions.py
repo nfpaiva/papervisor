@@ -40,13 +40,10 @@ class DecisionsError(ValueError):
     """The decisions file has problems; nothing was imported."""
 
     def __init__(self, problems: List[str]) -> None:
-        """Keep every problem; the message lists the first ones."""
+        """Keep every problem; the message lists them all."""
         self.problems = problems
-        shown = "\n  ".join(problems[:20])
-        more = f"\n  ... and {len(problems) - 20} more" if len(problems) > 20 else ""
-        super().__init__(
-            f"{len(problems)} problem(s), nothing imported:\n  {shown}{more}"
-        )
+        listed = "\n  ".join(problems)
+        super().__init__(f"{len(problems)} problem(s), nothing imported:\n  {listed}")
 
 
 @dataclass
@@ -117,8 +114,13 @@ def _read_csv(path: Path) -> Tuple[Rows, List[str]]:
     """Rows of a CSV file with a header line."""
     with open(path, encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
-        rows = [(number, dict(row)) for number, row in enumerate(reader, start=2)]
-        return rows, list(reader.fieldnames or [])
+        columns = list(reader.fieldnames or [])  # reads the header
+        rows: Rows = []
+        start = reader.line_num + 1
+        for row in reader:  # a quoted cell may span several lines
+            rows.append((start, dict(row)))
+            start = reader.line_num + 1
+        return rows, columns
 
 
 def _read_json_lines(path: Path) -> Tuple[Rows, List[str]]:

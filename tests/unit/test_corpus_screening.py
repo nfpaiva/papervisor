@@ -430,3 +430,56 @@ def test_cli_accepts_an_empty_corpus(
     assert json.loads((out / "prisma.json").read_text())["included"] == {"studies": 0}
     (out / "corpus.jsonl").unlink()
     assert run_cli(monkeypatch, "prisma", *args) == 1
+
+
+def test_full_text_only_decisions_count_as_assessed() -> None:
+    """A full-text decision without a title/abstract one still counts."""
+    prisma = compute_prisma([decided("1", ("full_text", "include", None))])
+    assert prisma["eligibility"]["reports_sought"] == 1
+    assert prisma["eligibility"]["reports_assessed"] == 1
+    assert prisma["included"] == {"studies": 1}
+
+
+@pytest.mark.parametrize(
+    "fields, problem",
+    [
+        ({"screen_decision": 0}, "screen_decision 0 is not one of"),
+        ({"screen_decision": False}, "screen_decision False is not one of"),
+        ({"screen_stage": ["full_text"]}, "screen_stage ['full_text'] is not one of"),
+        ({"human_override": "yes"}, "human_override 'yes' is not true or false"),
+        (
+            {"screening_history": [{"stage": "full_text"}]},
+            "screening_history[1].decision is missing",
+        ),
+        ({"screening_history": [None]}, "screening_history[1] None is not an object"),
+    ],
+)
+def test_invalid_screening_values_stop_export_and_prisma(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fields: Dict[str, Any],
+    problem: str,
+) -> None:
+    """Only None and '' are empty; anything else must be a known value."""
+    out, protocol = tmp_path / "out", write_protocol(tmp_path)
+    write_corpus(out, [record("t:a", **fields)])
+    args = ("--protocol", protocol, "--out", str(out))
+    for command in ("export", "prisma"):
+        assert run_cli(monkeypatch, command, *args) == 1
+        assert problem in capsys.readouterr().err
+    assert not (out / "prisma.json").exists() and not (out / "corpus.csv").exists()
+
+
+def test_every_problem_is_listed_with_its_physical_line(tmp_path: Path) -> None:
+    """All problems are in the message; multi-line cells keep line numbers right."""
+    write_corpus(tmp_path, [record("t:a")])
+    path = tmp_path / "d.csv"
+    lines = ["record_id,screen_decision,screen_reason", 't:a,include,"two\nlines"']
+    lines += [f"t:missing{n},include," for n in range(25)]
+    path.write_text("\n".join(lines) + "\n")
+    with pytest.raises(DecisionsError) as info:
+        import_decisions(tmp_path, path)
+    message = str(info.value)
+    assert "line 4: record_id 't:missing0'" in message
+    assert "line 28: record_id 't:missing24'" in message

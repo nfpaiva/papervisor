@@ -13,7 +13,7 @@ such a decision counts as the latest at its stage (``screen_stage``, by
 default title/abstract).
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 TITLE_ABSTRACT, FULL_TEXT = "title_abstract", "full_text"
 STAGES = (TITLE_ABSTRACT, FULL_TEXT)
@@ -46,7 +46,7 @@ def entry_from_fields(record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if not record.get("screen_decision"):
         return None
     entry = {key: record.get(name) for name, key in FIELD_KEYS.items()}
-    entry["stage"] = entry["stage"] or TITLE_ABSTRACT
+    entry["stage"] = str(entry["stage"] or TITLE_ABSTRACT)
     entry["human_override"] = bool(entry["human_override"])
     return entry
 
@@ -60,7 +60,8 @@ def current_decisions(record: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     """
     current: Dict[str, Dict[str, Any]] = {}
     for entry in record.get("screening_history") or []:
-        current[str(entry.get("stage") or TITLE_ABSTRACT)] = entry
+        if isinstance(entry, dict):  # invalid entries: see invalid_values
+            current[str(entry.get("stage") or TITLE_ABSTRACT)] = entry
     fields = entry_from_fields(record)
     if fields is not None:
         known = current.get(fields["stage"])
@@ -96,12 +97,49 @@ def set_fields(record: Dict[str, Any], entry: Optional[Dict[str, Any]]) -> None:
 
 
 def invalid_values(record: Dict[str, Any]) -> List[str]:
-    """Problems with a record's screening fields, as readable messages."""
-    problems = []
-    decision = record.get("screen_decision")
-    if decision and decision not in DECISIONS:
-        problems.append(f"screen_decision {decision!r} is not one of {DECISIONS}")
-    stage = record.get("screen_stage")
-    if stage and stage not in STAGES:
-        problems.append(f"screen_stage {stage!r} is not one of {STAGES}")
+    """Problems with a record's screening fields, as readable messages.
+
+    Only None and '' count as empty: 0, false, [] or {} are invalid values.
+    """
+    problems = _check("screen_decision", record.get("screen_decision"), DECISIONS)
+    problems += _check("screen_stage", record.get("screen_stage"), STAGES)
+    override = record.get("human_override")
+    if not _empty(override) and not isinstance(override, bool):
+        problems.append(f"human_override {override!r} is not true or false")
+    history = record.get("screening_history")
+    if _empty(history):
+        return problems
+    if not isinstance(history, list):
+        return problems + [f"screening_history {history!r} is not a list"]
+    for number, entry in enumerate(history, start=1):
+        name = f"screening_history[{number}]"
+        if not isinstance(entry, dict):
+            problems.append(f"{name} {entry!r} is not an object")
+            continue
+        decision = entry.get("decision")
+        if _empty(decision):
+            problems.append(f"{name}.decision is missing")
+        problems += _check(f"{name}.decision", decision, DECISIONS)
+        problems += _check(f"{name}.stage", entry.get("stage"), STAGES)
     return problems
+
+
+def corpus_problems(records: List[Dict[str, Any]]) -> List[str]:
+    """Every invalid screening value in a corpus, prefixed by its record id."""
+    return [
+        f"{record.get('record_id')}: {problem}"
+        for record in records
+        for problem in invalid_values(record)
+    ]
+
+
+def _empty(value: Any) -> bool:
+    """Missing: None or the empty string, nothing else."""
+    return value is None or (isinstance(value, str) and value == "")
+
+
+def _check(name: str, value: Any, allowed: Tuple[str, ...]) -> List[str]:
+    """A problem when a non-empty value is not one of ``allowed``."""
+    if _empty(value) or (isinstance(value, str) and value in allowed):
+        return []
+    return [f"{name} {value!r} is not one of {', '.join(allowed)}"]

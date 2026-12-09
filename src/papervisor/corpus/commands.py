@@ -10,7 +10,7 @@ from ..dedupe.corpus import CORPUS_CSV, CORPUS_JSONL, read_jsonl, write_csv, wri
 from ..protocol.loader import load_protocol
 from .decisions import Defaults, DecisionsError, import_decisions, write_import
 from .prisma import PRISMA_JSON, render_prisma, write_prisma
-from .screening import STAGES, invalid_values
+from .screening import STAGES, corpus_problems
 
 OUT_HELP = "The directory given to 'papervisor search' and 'dedupe'"
 
@@ -89,9 +89,24 @@ def _load(out_dir: Path) -> List[Dict[str, Any]]:
     return read_jsonl(out_dir / CORPUS_JSONL)  # empty when the searches found nothing
 
 
+def _valid(records: List[Dict[str, Any]]) -> bool:
+    """Print every invalid screening value; whether there were none."""
+    problems = corpus_problems(records)
+    for problem in problems:
+        print(f"Invalid: {problem}", file=sys.stderr)
+    if problems:
+        print(
+            f"{len(problems)} invalid value(s): fix corpus.jsonl; nothing was written.",
+            file=sys.stderr,
+        )
+    return not problems
+
+
 def _export(args: argparse.Namespace, protocol_id: str, out_dir: Path) -> int:
-    """Rewrite corpus.csv (and --to), refresh prisma.json, report bad values."""
+    """Check screening values, then rewrite corpus.csv (and --to) and prisma.json."""
     records = _load(out_dir)
+    if not _valid(records):
+        return 1
     write_csv(out_dir / CORPUS_CSV, records)
     written = [CORPUS_CSV]
     if args.to:
@@ -101,14 +116,7 @@ def _export(args: argparse.Namespace, protocol_id: str, out_dir: Path) -> int:
     write_prisma(out_dir, records, protocol_id)
     written.append(PRISMA_JSON)
     print(f"Exported {len(records)} records: " + ", ".join(written))
-    problems = [
-        f"{record['record_id']}: {problem}"
-        for record in records
-        for problem in invalid_values(record)
-    ]
-    for problem in problems:
-        print(f"Invalid: {problem}", file=sys.stderr)
-    return 1 if problems else 0
+    return 0
 
 
 def _import_decisions(args: argparse.Namespace, protocol_id: str, out_dir: Path) -> int:
@@ -139,7 +147,10 @@ def _import_decisions(args: argparse.Namespace, protocol_id: str, out_dir: Path)
 
 def _prisma(args: argparse.Namespace, protocol_id: str, out_dir: Path) -> int:
     """Compute, write and print the PRISMA counts."""
-    prisma = write_prisma(out_dir, _load(out_dir), protocol_id)
+    records = _load(out_dir)
+    if not _valid(records):
+        return 1
+    prisma = write_prisma(out_dir, records, protocol_id)
     if args.json:
         print(json.dumps(prisma, indent=2, ensure_ascii=False))
     else:
