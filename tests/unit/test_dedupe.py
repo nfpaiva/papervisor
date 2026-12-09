@@ -549,6 +549,33 @@ def test_rerun_keeps_ids_decisions_and_other_tools_fields(tmp_path: Path) -> Non
     assert [f["run"] for f in record["found_by"]] == ["r1", "r2"]
 
 
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"screen_decision": ["include"]},
+        {
+            "screening_history": [
+                {"stage": "title_abstract", "decision": "exclude"},
+                {"stage": "full_text", "decision": "include"},
+            ]
+        },
+    ],
+)
+def test_invalid_screening_data_stops_dedupe_before_writing(
+    tmp_path: Path, fields: Dict[str, Any]
+) -> None:
+    """Bad or contradicting decisions are reported; no file changes."""
+    add_run(tmp_path, "r1", [rec("openalex", year=2020)])
+    dedupe(tmp_path)
+    [first] = corpus(tmp_path)
+    first.update(fields)
+    (tmp_path / "corpus.jsonl").write_text(json.dumps(first) + "\n", encoding="utf-8")
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir() if p.is_file()}
+    with pytest.raises(DedupeError, match="invalid screening data"):
+        dedupe(tmp_path)
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir() if p.is_file()} == before
+
+
 def test_rerun_is_idempotent_and_never_drops_records(tmp_path: Path) -> None:
     """Deduplicating twice gives the same bytes; deleted runs drop nothing."""
     add_run(

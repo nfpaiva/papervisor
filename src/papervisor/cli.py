@@ -5,6 +5,7 @@ import sys
 from typing import Dict, Any
 
 from .core import Papervisor
+from .corpus.commands import register_corpus_parsers, run_corpus_command
 from .dedupe.commands import register_dedupe_parser, run_dedupe_command
 from .protocol.commands import register_protocol_parser, run_protocol_command
 from .search.commands import register_search_parser, run_search_command
@@ -130,6 +131,7 @@ def main() -> None:
     register_protocol_parser(subparsers)
     register_search_parser(subparsers)
     register_dedupe_parser(subparsers)
+    register_corpus_parsers(subparsers)
 
     args = parser.parse_args()
 
@@ -145,6 +147,9 @@ def main() -> None:
 
     if args.command == "dedupe":
         sys.exit(run_dedupe_command(args))
+
+    if args.command in ("export", "import-decisions", "prisma"):
+        sys.exit(run_corpus_command(args))
 
     try:
         papervisor = Papervisor(args.data_dir)

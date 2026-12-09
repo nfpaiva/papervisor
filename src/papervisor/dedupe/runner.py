@@ -12,7 +12,16 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from ..identifiers import normalize_doi
-from .corpus import CORPUS_JSONL, RunRecords, load_runs, read_jsonl, write_corpus
+from ..corpus.prisma import PRISMA_JSON, write_prisma
+from ..corpus.screening import corpus_problems
+from .corpus import (
+    CORPUS_JSONL,
+    DedupeError,
+    RunRecords,
+    load_runs,
+    read_jsonl,
+    write_corpus,
+)
 from .matching import PREPRINT_OF, PUBLISHED_AS, Clustering, Item, Match, cluster
 from .merge import merge_group
 from .report import build_report, write_report
@@ -39,7 +48,11 @@ def run_dedupe(
     dry_run: bool = False,
     now: Optional[datetime] = None,
 ) -> DedupeResult:
-    """Deduplicate ``out_dir``'s runs into its corpus; write unless ``dry_run``."""
+    """Deduplicate ``out_dir``'s runs into its corpus; write unless ``dry_run``.
+
+    Raises :class:`DedupeError`, before writing anything, if the screening
+    data kept from the corpus is invalid: the PRISMA counts need it sound.
+    """
     out_dir = Path(out_dir)
     existing = read_jsonl(out_dir / CORPUS_JSONL)
     runs = load_runs(out_dir, protocol_id)
@@ -55,13 +68,22 @@ def run_dedupe(
         record_of,
         _context(runs, existing, now or datetime.now(timezone.utc)),
     )
+    problems = corpus_problems(records)
+    if problems:
+        raise DedupeError(
+            f"invalid screening data in {CORPUS_JSONL}; fix it (or re-import the "
+            "decisions with 'papervisor import-decisions') and run again:\n  "
+            + "\n  ".join(problems)
+        )
     result = DedupeResult(records=records, report=report)
     if not dry_run:
         write_corpus(out_dir, records)
+        write_prisma(out_dir, records, protocol_id, now)
         result.written = [
             out_dir / CORPUS_JSONL,
             out_dir / "corpus.csv",
             *write_report(out_dir, report),
+            out_dir / PRISMA_JSON,
         ]
     return result
 
