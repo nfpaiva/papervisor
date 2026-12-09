@@ -26,7 +26,9 @@ from .screening import (
     EXCLUDE,
     FIELD_KEYS,
     STAGES,
+    corpus_problems,
     current_decisions,
+    stage_conflict,
     furthest,
     same_decision,
     set_fields,
@@ -78,6 +80,9 @@ def import_decisions(
     if not corpus_path.is_file():
         raise DecisionsError([f"no corpus in {out_dir}: run 'papervisor dedupe' first"])
     records = read_jsonl(corpus_path)
+    invalid = corpus_problems(records, conflicts=False)
+    if invalid:
+        raise DecisionsError([f"{CORPUS_JSONL}: {problem}" for problem in invalid])
     rows, columns = read_rows(Path(path))
     result = ImportResult(records=records)
     ignored = sorted(set(columns) - INPUT_COLUMNS)
@@ -88,8 +93,18 @@ def import_decisions(
         "source": Path(path).name,
     }
     decisions = _parse(rows, _index(records), defaults or Defaults(), stamp, result)
-    for position, entry in decisions:
+    # Title/abstract first, so a file may fix both stages of a record at once.
+    decisions.sort(key=lambda item: STAGES.index(item[2]["stage"]))
+    problems = []
+    for position, number, entry in decisions:
         _apply(records[position], entry, force, result)
+        conflict = stage_conflict(current_decisions(records[position]))
+        if conflict:
+            problems.append(
+                f"line {number}: {records[position]['record_id']}: {conflict}"
+            )
+    if problems:
+        raise DecisionsError(problems)
     return result
 
 
@@ -161,10 +176,10 @@ def _parse(
     defaults: Defaults,
     stamp: Dict[str, str],
     result: ImportResult,
-) -> List[Tuple[int, Dict[str, Any]]]:
-    """Check every row; return (record position, history entry) pairs."""
+) -> List[Tuple[int, int, Dict[str, Any]]]:
+    """Check every row; return (record position, line, history entry) triples."""
     problems: List[str] = []
-    decisions: List[Tuple[int, Dict[str, Any]]] = []
+    decisions: List[Tuple[int, int, Dict[str, Any]]] = []
     seen: Dict[Tuple[int, str], int] = {}
     no_criterion = 0
     for number, row in rows:
@@ -190,7 +205,7 @@ def _parse(
             continue
         seen[key] = number
         no_criterion += entry["decision"] == EXCLUDE and not entry["criterion"]
-        decisions.append((position, {**entry, **stamp}))
+        decisions.append((position, number, {**entry, **stamp}))
     if problems:
         raise DecisionsError(problems)
     if no_criterion:

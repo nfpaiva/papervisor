@@ -124,13 +124,45 @@ def invalid_values(record: Dict[str, Any]) -> List[str]:
     return problems
 
 
-def corpus_problems(records: List[Dict[str, Any]]) -> List[str]:
-    """Every invalid screening value in a corpus, prefixed by its record id."""
-    return [
-        f"{record.get('record_id')}: {problem}"
-        for record in records
-        for problem in invalid_values(record)
-    ]
+def stage_conflict(decisions: Dict[str, Dict[str, Any]]) -> Optional[str]:
+    """Why a record's decisions contradict each other, if they do.
+
+    A full-text decision means the record passed title/abstract screening,
+    so it cannot sit beside a title/abstract exclusion.
+    """
+    if FULL_TEXT in decisions and (
+        decisions.get(TITLE_ABSTRACT, {}).get("decision") == EXCLUDE
+    ):
+        return (
+            "excluded at title_abstract but has a full_text decision: "
+            "change the title_abstract decision first"
+        )
+    return None
+
+
+def effective_decisions(record: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Current decisions, with a title/abstract pass implied by a full-text one."""
+    decisions = current_decisions(record)
+    if FULL_TEXT in decisions and TITLE_ABSTRACT not in decisions:
+        implied = {"stage": TITLE_ABSTRACT, "decision": INCLUDE, "implied": True}
+        decisions = {**decisions, TITLE_ABSTRACT: implied}
+    return decisions
+
+
+def corpus_problems(records: List[Dict[str, Any]], conflicts: bool = True) -> List[str]:
+    """Every invalid screening value in a corpus, prefixed by its record id.
+
+    With ``conflicts``, records whose valid decisions contradict each other
+    (see :func:`stage_conflict`) are listed too.
+    """
+    problems = []
+    for record in records:
+        found = invalid_values(record)
+        if not found and conflicts:
+            conflict = stage_conflict(current_decisions(record))
+            found = [conflict] if conflict else []
+        problems += [f"{record.get('record_id')}: {problem}" for problem in found]
+    return problems
 
 
 def _empty(value: Any) -> bool:

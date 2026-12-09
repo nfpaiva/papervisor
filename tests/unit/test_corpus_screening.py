@@ -483,3 +483,89 @@ def test_every_problem_is_listed_with_its_physical_line(tmp_path: Path) -> None:
     message = str(info.value)
     assert "line 4: record_id 't:missing0'" in message
     assert "line 28: record_id 't:missing24'" in message
+
+
+def test_an_invalid_corpus_blocks_imports_before_anything_is_written(
+    tmp_path: Path,
+) -> None:
+    """A bad value elsewhere in the corpus stops the import, files untouched."""
+    write_corpus(tmp_path, [record("t:a"), record("t:b", screen_decision=["include"])])
+    before = (tmp_path / "corpus.jsonl").read_bytes()
+    path = write_csv(
+        tmp_path / "d.csv", [{"record_id": "t:a", "screen_decision": "include"}]
+    )
+    with pytest.raises(DecisionsError, match="corpus.jsonl: t:b: screen_decision"):
+        import_decisions(tmp_path, path)
+    assert (tmp_path / "corpus.jsonl").read_bytes() == before
+
+
+def test_a_full_text_decision_after_a_title_abstract_exclusion_is_refused(
+    tmp_path: Path,
+) -> None:
+    """Contradicting stages are refused, unless the same file fixes both."""
+    write_corpus(tmp_path, [record("t:a")])
+    run_import(
+        tmp_path,
+        write_csv(
+            tmp_path / "ta.csv",
+            [{"record_id": "t:a", "screen_decision": "exclude", "screen_stage": ""}],
+        ),
+    )
+    ft = write_csv(
+        tmp_path / "ft.csv",
+        [
+            {
+                "record_id": "t:a",
+                "screen_decision": "include",
+                "screen_stage": "full_text",
+            }
+        ],
+    )
+    with pytest.raises(DecisionsError, match="line 2: t:a: excluded at title_abstract"):
+        import_decisions(tmp_path, ft)
+    both = write_csv(
+        tmp_path / "both.csv",
+        [
+            {
+                "record_id": "t:a",
+                "screen_decision": "include",
+                "screen_stage": "full_text",
+            },
+            {
+                "record_id": "t:a",
+                "screen_decision": "include",
+                "screen_stage": "title_abstract",
+            },
+        ],
+    )
+    run_import(tmp_path, both)
+    assert read_corpus(tmp_path)["t:a"]["screen_stage"] == "full_text"
+
+
+def test_prisma_places_every_record_in_one_branch() -> None:
+    """A full-text-only decision counts as passed at title/abstract too."""
+    prisma = compute_prisma([decided("1", ("full_text", "exclude", "EC3"))])
+    assert prisma["screening"]["awaiting"] == 0
+    assert prisma["screening"]["included"] == 1
+    assert prisma["eligibility"]["excluded_by_criterion"] == {"EC3": 1}
+
+
+def test_export_flags_contradicting_stages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Stages a tool wrote inconsistently stop export and prisma."""
+    out, protocol = tmp_path / "out", write_protocol(tmp_path)
+    write_corpus(
+        out,
+        [
+            decided(
+                "t:a",
+                ("title_abstract", "exclude", None),
+                ("full_text", "include", None),
+            )
+        ],
+    )
+    assert (
+        run_cli(monkeypatch, "prisma", "--protocol", protocol, "--out", str(out)) == 1
+    )
+    assert "t:a: excluded at title_abstract" in capsys.readouterr().err
