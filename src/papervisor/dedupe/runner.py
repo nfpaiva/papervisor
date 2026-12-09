@@ -6,6 +6,7 @@ adds or enriches records. Records already in the corpus are never dropped
 and keep their ids and screening decisions.
 """
 
+import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -61,6 +62,7 @@ def run_dedupe(
     clustering = cluster(items)
     records, record_of = _merge_groups(items, clustering)
     _link_versions(records, record_of, items, clustering.links)
+    _resolve_snowball(records)
     report = build_report(
         items,
         clustering,
@@ -186,6 +188,27 @@ def _resolved(
         resolved,
         key=lambda e: (str(e.get("relation")), str(e.get("record_id") or e.get("doi"))),
     )
+
+
+def _resolve_snowball(records: List[Dict[str, Any]]) -> None:
+    """Point each snowball entry at the record its seed was merged into.
+
+    A snowball run names a seed found at depth 2 or more, or a protocol
+    seed, by the id its own metadata gives; after merging that id may be
+    another record's alias.
+    """
+    canonical: Dict[str, str] = {}
+    for record in records:
+        for alias in record.get("aliases") or []:
+            canonical.setdefault(alias, record["record_id"])
+    for record in records:
+        entries: Dict[str, Dict[str, Any]] = {}
+        for entry in record.get("snowball") or []:
+            source = entry.get("from_record_id")
+            if source in canonical:
+                entry = {**entry, "from_record_id": canonical[source]}
+            entries.setdefault(json.dumps(entry, sort_keys=True), entry)
+        record["snowball"] = [entries[key] for key in sorted(entries)]
 
 
 def _context(

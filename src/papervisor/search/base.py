@@ -14,7 +14,8 @@ class Page:
 
     ``raw`` is saved as-is under ``runs/{run}/{source}/{query_id}/`` with the
     extension ``raw_ext``; ``request`` describes what was asked (without
-    credentials) so the run can be audited.
+    credentials) so the run can be audited. ``note`` explains an empty
+    answer that is not an error (such as data a publisher withholds).
     """
 
     raw: bytes
@@ -22,6 +23,7 @@ class Page:
     records: List[Record]
     total_available: Optional[int] = None
     request: Dict[str, Any] = field(default_factory=dict)
+    note: Optional[str] = None
 
 
 @dataclass

@@ -162,6 +162,34 @@ A record's `screen_*` fields show its latest decision at the furthest stage reac
 
 `papervisor export` rewrites `corpus.csv` after another tool has edited `corpus.jsonl`. It also flags invalid screening values (exit status 1) and, with `--to`, writes a copy elsewhere.
 
+#### Snowballing
+
+```bash
+# Follow the references (backward) and citations (forward) of every included record and protocol seed
+papervisor snowball --protocol path/to/protocol.yaml --out ~/reviews/my_review --dry-run
+papervisor snowball --protocol path/to/protocol.yaml --out ~/reviews/my_review
+
+# Then merge what it found into the corpus, as after a search
+papervisor dedupe --protocol path/to/protocol.yaml --out ~/reviews/my_review
+```
+
+Seeds are the corpus records whose `screen_decision` is `include` (at any stage), plus the protocol's `seeds`. A protocol seed already in the corpus (same DOI, or same title and year) is expanded as that record. One that is not is looked up and added to the corpus too, so it gets screened.
+
+| Option | Default | |
+|---|---|---|
+| `--source` | the protocol's OpenAlex and Semantic Scholar, else OpenAlex | Repeat for several |
+| `--direction` | `both` | `backward`: the works a seed cites; `forward`: the works citing it |
+| `--max-per-record` | 200 | Records per seed, source and direction. OpenAlex keeps the most cited. |
+| `--depth` | 1 | Above 1, the new records each level finds are expanded in turn, before anyone screens them |
+
+The usual cycle is depth 1, then screen, then snowball again: each run expands the records included since. Records already in the corpus are never expanded through `--depth`; they are seeds already, or were screened.
+
+Each run is a `runs/{timestamp}/` folder like a search run: the raw responses, `{source}/snowball/records.jsonl`, and `run.json` (`kind: snowball`), which lists every seed, each expansion's count, and any error. Found records have no `found_by`. Instead, their `snowball` field holds one `{from_record_id, direction, source}` entry per seed that led to them (`seed` for a protocol seed itself). PRISMA counts them as "added by snowballing" unless a search found them too.
+
+- **Lookups:** a seed without the source's id is found by DOI, then arXiv id (Semantic Scholar), then exact title.
+- **Withheld lists:** Semantic Scholar has no reference lists for some publishers. Such an expansion is noted in the summary and in `run.json`; OpenAlex usually has the list.
+- **Errors:** as with `search`, a failed lookup or expansion is recorded, the run carries on, and the command exits with status 1.
+
 ---
 
 > 💡 **Want to contribute?**

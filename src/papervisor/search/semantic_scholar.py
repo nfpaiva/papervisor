@@ -37,7 +37,7 @@ class SemanticScholarConnector:
         """Yield pages until ``max_results`` records or no next token."""
         params: Dict[str, Any] = {"query": query.query, "fields": FIELDS}
         params.update(query.filters)
-        headers = _auth_headers(context)
+        headers = auth_headers(context)
         returned = 0
         while returned < query.max_results:
             response = self.client.get(API_URL, params=params, headers=headers)
@@ -57,7 +57,7 @@ class SemanticScholarConnector:
             params["token"] = token
 
 
-def _auth_headers(context: SearchContext) -> Dict[str, str]:
+def auth_headers(context: SearchContext) -> Dict[str, str]:
     """Return the API key header when a key is configured."""
     key = context.env.get("SEMANTIC_SCHOLAR_API_KEY", "").strip()
     return {"x-api-key": key} if key else {}

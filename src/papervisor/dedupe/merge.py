@@ -65,8 +65,9 @@ def merge_group(members: List[Item]) -> Dict[str, Any]:
 
 
 def _found(item: Item) -> Dict[str, Any]:
-    """Where a search record was found (its first found_by entry)."""
-    found: Dict[str, Any] = (item.data.get("found_by") or [{}])[0]
+    """Where a record was found: its first found_by entry, else snowball entry."""
+    entries = item.data.get("found_by") or item.data.get("snowball") or [{}]
+    found: Dict[str, Any] = entries[0]
     return found
 
 

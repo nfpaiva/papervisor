@@ -151,6 +151,9 @@ def _variants(members: List[Item]) -> List[Dict[str, Any]]:
                 f"{f.get('source')}/{f.get('query_id')}"
                 for f in item.data.get("found_by") or []
             )
+            entry["found_by"].extend(
+                f"{s.get('source')}/snowball" for s in item.data.get("snowball") or []
+            )
     for entry in by_id.values():
         entry["found_by"] = sorted(set(entry["found_by"]))
     return [by_id[key] for key in sorted(by_id)]

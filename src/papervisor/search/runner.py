@@ -85,7 +85,7 @@ def run_search(
         sources = list(dict.fromkeys(sources))  # --source a --source a runs a once
     # Hash the protocol file now: it may be edited while a long run goes on.
     metadata = run_metadata(protocol, protocol_path, sources)
-    run_id, run_dir = _new_run_dir(Path(out_dir), started)
+    run_id, run_dir = new_run_dir(Path(out_dir), started)
     queries = build_source_queries(protocol, sources)
     environment = dict(os.environ if env is None else env)
     connector_for = _one_per_source(connector_for)
@@ -112,7 +112,7 @@ def _one_per_source(connector_for: ConnectorFactory) -> ConnectorFactory:
     return cached
 
 
-def _new_run_dir(out_dir: Path, started: datetime) -> "tuple[str, Path]":
+def new_run_dir(out_dir: Path, started: datetime) -> "tuple[str, Path]":
     """Create ``runs/{timestamp}``, adding a suffix if it already exists."""
     base = started.strftime("%Y%m%dT%H%M%SZ")
     runs = out_dir / "runs"
