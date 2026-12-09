@@ -95,17 +95,31 @@ def import_decisions(
     decisions = _parse(rows, _index(records), defaults or Defaults(), stamp, result)
     # Title/abstract first, so a file may fix both stages of a record at once.
     decisions.sort(key=lambda item: STAGES.index(item[2]["stage"]))
-    problems = []
-    for position, number, entry in decisions:
+    for position, _, entry in decisions:
         _apply(records[position], entry, force, result)
-        conflict = stage_conflict(current_decisions(records[position]))
-        if conflict:
-            problems.append(
-                f"line {number}: {records[position]['record_id']}: {conflict}"
-            )
+    problems = _conflicts(records, decisions)
     if problems:
         raise DecisionsError(problems)
     return result
+
+
+def _conflicts(
+    records: List[Dict[str, Any]], decisions: List[Tuple[int, int, Dict[str, Any]]]
+) -> List[str]:
+    """Stage conflicts anywhere in the imported corpus.
+
+    A conflict on a record the file decided names the file's line; one the
+    file left alone is already in the corpus and must be fixed too, or the
+    PRISMA counts would miss it.
+    """
+    line_of = {position: number for position, number, _ in decisions}
+    problems = []
+    for position, record in enumerate(records):
+        conflict = stage_conflict(current_decisions(record))
+        if conflict:
+            where = f"line {line_of[position]}" if position in line_of else CORPUS_JSONL
+            problems.append(f"{where}: {record['record_id']}: {conflict}")
+    return problems
 
 
 def write_import(out_dir: Path, result: ImportResult) -> None:

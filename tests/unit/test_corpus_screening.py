@@ -569,3 +569,38 @@ def test_export_flags_contradicting_stages(
         run_cli(monkeypatch, "prisma", "--protocol", protocol, "--out", str(out)) == 1
     )
     assert "t:a: excluded at title_abstract" in capsys.readouterr().err
+
+
+def test_a_conflict_already_in_the_corpus_blocks_other_imports(
+    tmp_path: Path,
+) -> None:
+    """A conflict on a record the file leaves alone is still reported."""
+    write_corpus(
+        tmp_path,
+        [
+            decided(
+                "t:a",
+                ("title_abstract", "exclude", None),
+                ("full_text", "include", None),
+            ),
+            record("t:b"),
+        ],
+    )
+    other = write_csv(
+        tmp_path / "b.csv", [{"record_id": "t:b", "screen_decision": "include"}]
+    )
+    with pytest.raises(
+        DecisionsError, match="corpus.jsonl: t:a: excluded at title_abstract"
+    ):
+        import_decisions(tmp_path, other)
+    repair = write_csv(
+        tmp_path / "a.csv",
+        [
+            {
+                "record_id": "t:a",
+                "screen_decision": "include",
+                "screen_stage": "title_abstract",
+            }
+        ],
+    )
+    assert import_decisions(tmp_path, repair).applied == ["t:a (title_abstract)"]
