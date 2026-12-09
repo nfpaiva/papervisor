@@ -389,3 +389,44 @@ def test_cli_export_reports_invalid_values(
         run_cli(monkeypatch, "export", "--protocol", protocol, "--out", str(out)) == 1
     )
     assert "t:a: screen_decision 'maybe'" in capsys.readouterr().err
+
+
+def test_a_report_not_retrieved_is_not_awaiting_assessment() -> None:
+    """Not retrieved is final; retrieved-but-undecided is awaiting."""
+    ta = ("title_abstract", "include", None)
+    records = [
+        decided("1", ta, fulltext_status="not_found"),
+        decided("2", ta),
+        decided("3", ta, ("full_text", "include", None), fulltext_status="failed"),
+    ]
+    eligibility = compute_prisma(records)["eligibility"]
+    assert eligibility["reports_sought"] == 3
+    assert eligibility["reports_not_retrieved"] == 1
+    assert eligibility["reports_assessed"] == 1
+    assert eligibility["awaiting"] == 1
+
+
+def test_non_object_json_lines_are_reported(tmp_path: Path) -> None:
+    """null, numbers or lists are not decisions: a line-numbered error."""
+    write_corpus(tmp_path, [record("t:a")])
+    path = tmp_path / "d.jsonl"
+    path.write_text('{"record_id": "t:a", "screen_decision": "include"}\nnull\n')
+    with pytest.raises(
+        DecisionsError, match="line 2: expected a JSON object, got NoneType"
+    ):
+        import_decisions(tmp_path, path)
+
+
+def test_cli_accepts_an_empty_corpus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Searches with no hits leave an empty corpus: prisma and export still work."""
+    out, protocol = tmp_path / "out", write_protocol(tmp_path)
+    out.mkdir()
+    (out / "corpus.jsonl").write_text("")
+    args = ("--protocol", protocol, "--out", str(out))
+    assert run_cli(monkeypatch, "prisma", *args) == 0
+    assert run_cli(monkeypatch, "export", *args) == 0
+    assert json.loads((out / "prisma.json").read_text())["included"] == {"studies": 0}
+    (out / "corpus.jsonl").unlink()
+    assert run_cli(monkeypatch, "prisma", *args) == 1

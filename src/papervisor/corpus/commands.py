@@ -84,10 +84,9 @@ def run_corpus_command(args: argparse.Namespace) -> int:
 
 def _load(out_dir: Path) -> List[Dict[str, Any]]:
     """The corpus records, or an error when there is no corpus yet."""
-    records = read_jsonl(out_dir / CORPUS_JSONL)
-    if not records:
+    if not (out_dir / CORPUS_JSONL).is_file():
         raise ValueError(f"no corpus in {out_dir}: run 'papervisor dedupe' first")
-    return records
+    return read_jsonl(out_dir / CORPUS_JSONL)  # empty when the searches found nothing
 
 
 def _export(args: argparse.Namespace, protocol_id: str, out_dir: Path) -> int:

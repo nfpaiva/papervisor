@@ -77,9 +77,10 @@ def import_decisions(
     now: Optional[datetime] = None,
 ) -> ImportResult:
     """Apply the decisions in ``path`` to ``out_dir``'s corpus (not written)."""
-    records = read_jsonl(Path(out_dir) / CORPUS_JSONL)
-    if not records:
+    corpus_path = Path(out_dir) / CORPUS_JSONL
+    if not corpus_path.is_file():
         raise DecisionsError([f"no corpus in {out_dir}: run 'papervisor dedupe' first"])
+    records = read_jsonl(corpus_path)
     rows, columns = read_rows(Path(path))
     result = ImportResult(records=records)
     ignored = sorted(set(columns) - INPUT_COLUMNS)
@@ -132,6 +133,10 @@ def _read_json_lines(path: Path) -> Tuple[Rows, List[str]]:
                 row = json.loads(line)
             except json.JSONDecodeError as exc:
                 raise DecisionsError([f"line {number}: not JSON ({exc.msg})"]) from None
+            if not isinstance(row, dict):
+                raise DecisionsError(
+                    [f"line {number}: expected a JSON object, got {type(row).__name__}"]
+                )
             rows.append((number, row))
             columns.extend(name for name in row if name not in columns)
     return rows, columns

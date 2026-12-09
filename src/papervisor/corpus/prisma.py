@@ -45,10 +45,14 @@ def compute_prisma(records: List[Dict[str, Any]]) -> Dict[str, Any]:
         for record, d in zip(screened, decisions)
         if d.get(TITLE_ABSTRACT, {}).get("decision") in (INCLUDE, BORDERLINE)
     ]
-    not_retrieved = sum(
-        1 for record, _ in sought if record.get("fulltext_status") in NOT_RETRIEVED
-    )
-    full_text = _stage([d for _, d in sought], FULL_TEXT)
+    # A report that could not be retrieved leaves the flow (PRISMA's "not
+    # retrieved" box), unless it was assessed after all.
+    retrieved = [
+        d
+        for record, d in sought
+        if FULL_TEXT in d or record.get("fulltext_status") not in NOT_RETRIEVED
+    ]
+    full_text = _stage(retrieved, FULL_TEXT)
     return {
         "identification": {
             "databases": dict(sorted(per_source.items())),
@@ -59,7 +63,7 @@ def compute_prisma(records: List[Dict[str, Any]]) -> Dict[str, Any]:
         "screening": {"records_screened": len(screened), **title_abstract},
         "eligibility": {
             "reports_sought": len(sought),
-            "reports_not_retrieved": not_retrieved,
+            "reports_not_retrieved": len(sought) - len(retrieved),
             "reports_assessed": full_text["decided"],
             **full_text,
         },
