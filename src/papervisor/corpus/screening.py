@@ -1,0 +1,107 @@
+"""Screening decisions on corpus records: values, stages and history.
+
+A record's ``screen_*`` fields hold its current decision: the latest one
+at the furthest stage reached (full text over title/abstract). Every
+decision, including those later replaced, is kept in ``screening_history``
+as an entry::
+
+    {"stage", "decision", "criterion", "reason", "criteria_version",
+     "screened_by", "human_override", "at", "source"}
+
+A tool may also write the ``screen_*`` fields directly, without history;
+such a decision counts as the latest at its stage (``screen_stage``, by
+default title/abstract).
+"""
+
+from typing import Any, Dict, List, Optional
+
+TITLE_ABSTRACT, FULL_TEXT = "title_abstract", "full_text"
+STAGES = (TITLE_ABSTRACT, FULL_TEXT)
+INCLUDE, EXCLUDE, BORDERLINE = "include", "exclude", "borderline"
+DECISIONS = (INCLUDE, EXCLUDE, BORDERLINE)
+
+# Corpus field -> history entry key.
+FIELD_KEYS = {
+    "screen_stage": "stage",
+    "screen_decision": "decision",
+    "screen_criterion": "criterion",
+    "screen_reason": "reason",
+    "criteria_version": "criteria_version",
+    "screened_by": "screened_by",
+    "human_override": "human_override",
+}
+# What makes two decisions the same (time and file do not).
+SAME_KEYS = (
+    "decision",
+    "criterion",
+    "reason",
+    "criteria_version",
+    "screened_by",
+    "human_override",
+)
+
+
+def entry_from_fields(record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The decision written in a record's ``screen_*`` fields, if any."""
+    if not record.get("screen_decision"):
+        return None
+    entry = {key: record.get(name) for name, key in FIELD_KEYS.items()}
+    entry["stage"] = entry["stage"] or TITLE_ABSTRACT
+    entry["human_override"] = bool(entry["human_override"])
+    return entry
+
+
+def current_decisions(record: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """The current decision at each stage that has one.
+
+    The latest history entry per stage, unless the ``screen_*`` fields
+    hold a different decision for their stage (written directly by a
+    tool): then those fields are the current one.
+    """
+    current: Dict[str, Dict[str, Any]] = {}
+    for entry in record.get("screening_history") or []:
+        current[str(entry.get("stage") or TITLE_ABSTRACT)] = entry
+    fields = entry_from_fields(record)
+    if fields is not None:
+        known = current.get(fields["stage"])
+        if known is None or not same_decision(known, fields):
+            current[fields["stage"]] = fields
+    return current
+
+
+def same_decision(first: Dict[str, Any], second: Dict[str, Any]) -> bool:
+    """Whether two entries record the same decision (ignoring when and where)."""
+    return all(
+        _comparable(first.get(key)) == _comparable(second.get(key)) for key in SAME_KEYS
+    )
+
+
+def _comparable(value: Any) -> Any:
+    """Treat None, '' and False alike for comparison."""
+    return value or None
+
+
+def furthest(decisions: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The decision at the furthest stage reached."""
+    for stage in reversed(STAGES):
+        if stage in decisions:
+            return decisions[stage]
+    return None
+
+
+def set_fields(record: Dict[str, Any], entry: Optional[Dict[str, Any]]) -> None:
+    """Write ``entry`` (or nothing) into the record's ``screen_*`` fields."""
+    for name, key in FIELD_KEYS.items():
+        record[name] = entry.get(key) if entry else None
+
+
+def invalid_values(record: Dict[str, Any]) -> List[str]:
+    """Problems with a record's screening fields, as readable messages."""
+    problems = []
+    decision = record.get("screen_decision")
+    if decision and decision not in DECISIONS:
+        problems.append(f"screen_decision {decision!r} is not one of {DECISIONS}")
+    stage = record.get("screen_stage")
+    if stage and stage not in STAGES:
+        problems.append(f"screen_stage {stage!r} is not one of {STAGES}")
+    return problems

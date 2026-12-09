@@ -5,15 +5,20 @@ from typing import Any, Dict, List, Optional
 
 from ..identifiers import make_record_id, normalize_doi
 
-# Written by external screening tools; a search leaves them empty and later
-# steps (#33, #35) preserve whatever was filled in.
+# Written by external screening tools (or ``import-decisions``, #35); a
+# search leaves them empty and later steps preserve whatever was filled in.
+# ``screen_stage`` and ``screening_history`` extend the #30 contract so
+# PRISMA can tell title/abstract from full-text decisions (see
+# papervisor.corpus.screening).
 SCREENING_FIELDS = (
     "screen_decision",
+    "screen_stage",
     "screen_criterion",
     "screen_reason",
     "criteria_version",
     "screened_by",
     "human_override",
+    "screening_history",
 )
 FULLTEXT_FIELDS = ("fulltext_path", "fulltext_status")
 

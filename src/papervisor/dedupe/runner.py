@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from ..identifiers import normalize_doi
+from ..corpus.prisma import PRISMA_JSON, write_prisma
 from .corpus import CORPUS_JSONL, RunRecords, load_runs, read_jsonl, write_corpus
 from .matching import PREPRINT_OF, PUBLISHED_AS, Clustering, Item, Match, cluster
 from .merge import merge_group
@@ -58,10 +59,12 @@ def run_dedupe(
     result = DedupeResult(records=records, report=report)
     if not dry_run:
         write_corpus(out_dir, records)
+        write_prisma(out_dir, records, protocol_id, now)
         result.written = [
             out_dir / CORPUS_JSONL,
             out_dir / "corpus.csv",
             *write_report(out_dir, report),
+            out_dir / PRISMA_JSON,
         ]
     return result
 

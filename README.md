@@ -120,7 +120,47 @@ Rerun `dedupe` after every new search. Records already in the corpus are never d
 
 `dedupe_report.md` lists the merges between records with different ids (for spot checks), the preprint links and the possible duplicates. `dedupe_report.json` has the same data, with the counts, for tools.
 
-Export and PRISMA counts come next ([#35](https://github.com/nfpaiva/papervisor/issues/35)).
+#### Screening decisions and PRISMA counts
+
+Screening happens outside papervisor, by people, scripts or agents. Its decisions come back through `import-decisions`:
+
+```bash
+# A CSV or JSON-lines file, one decision per row, keyed by record_id
+papervisor import-decisions --protocol path/to/protocol.yaml --out ~/reviews/my_review decisions.csv
+
+# Full-text decisions, and who made them when the file does not say
+papervisor import-decisions --protocol ... --out ... fulltext.csv --stage full_text --screened-by ana
+
+# PRISMA 2020 counts, printed and written to prisma.json
+papervisor prisma --protocol path/to/protocol.yaml --out ~/reviews/my_review
+```
+
+Columns use the corpus field names:
+
+| Column | Values |
+|---|---|
+| `record_id` | Required: a record's id, or one of its `aliases` |
+| `screen_decision` | Required: `include`, `exclude` or `borderline` (rows without one are skipped) |
+| `screen_stage` | `title_abstract` (default, or `--stage`) or `full_text` |
+| `screen_criterion` | The exclusion criterion; PRISMA counts exclusions per criterion |
+| `screen_reason`, `criteria_version`, `screened_by` | Free text |
+| `human_override` | `true` for a person's decision |
+
+- **Checked first:** the whole file is checked before anything changes. One unknown `record_id` or invalid value, and nothing is imported, with every problem listed by line.
+- **Human decisions:** a decision marked `human_override` is only replaced by another human decision (`--force` overrides this).
+- **History:** every decision, including replaced ones, stays in `screening_history`.
+- **Idempotent:** importing the same file twice changes nothing.
+- **Round trip:** `corpus.csv` itself can be edited in a spreadsheet and imported back.
+
+A record's `screen_*` fields show its latest decision at the furthest stage reached, with `screen_stage` saying which.
+
+`prisma.json` is recomputed by `dedupe`, `import-decisions`, `prisma` and `export`. It counts:
+- **Identification:** records per source, duplicates removed, records added by snowballing.
+- **Screening:** title/abstract screening, with exclusions per criterion, borderline records, and records awaiting a decision.
+- **Eligibility:** full texts sought, not retrieved and assessed, with exclusions per criterion.
+- **Included:** studies included.
+
+`papervisor export` rewrites `corpus.csv` after another tool has edited `corpus.jsonl`. It also flags invalid screening values (exit status 1) and, with `--to`, writes a copy elsewhere.
 
 ---
 

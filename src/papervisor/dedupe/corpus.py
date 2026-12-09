@@ -122,13 +122,23 @@ def read_jsonl(path: Path) -> List[Dict[str, Any]]:
 
 def write_corpus(out_dir: Path, records: List[Dict[str, Any]]) -> None:
     """Write corpus.jsonl and its flat view corpus.csv."""
-    with atomic_write(out_dir / CORPUS_JSONL) as handle:
+    write_jsonl(out_dir / CORPUS_JSONL, records)
+    write_csv(out_dir / CORPUS_CSV, records)
+
+
+def write_jsonl(path: Path, records: List[Dict[str, Any]]) -> None:
+    """Write records as JSON lines, atomically."""
+    with atomic_write(path) as handle:
         for record in records:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def write_csv(path: Path, records: List[Dict[str, Any]]) -> None:
+    """Write records as a flat CSV (one column per field), atomically."""
     columns: List[str] = []
     for record in records:
         columns.extend(name for name in record if name not in columns)
-    with atomic_write(out_dir / CORPUS_CSV) as handle:
+    with atomic_write(path) as handle:
         writer = csv.DictWriter(handle, fieldnames=columns, lineterminator="\n")
         writer.writeheader()
         for record in records:
