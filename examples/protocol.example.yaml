@@ -6,6 +6,7 @@
 #
 # Run the searches (write the output outside the repository):
 #   papervisor search --protocol examples/protocol.example.yaml --out ~/reviews/contact_center
+#   papervisor dedupe --protocol examples/protocol.example.yaml --out ~/reviews/contact_center
 
 id: contact_center_ai          # letters, digits, '_', '.', '-'
 version: "1.0"                 # bump when the search strategy changes

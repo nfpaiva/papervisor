@@ -19,6 +19,7 @@ from papervisor.search import (
     SemanticScholarConnector,
 )
 from papervisor.search.openalex import abstract_from_index
+from papervisor.search.semantic_scholar import paper_to_record
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "search"
 DEMO_RESULTS = (
@@ -292,14 +293,18 @@ def test_arxiv_slices_and_parses_entries() -> None:
 
 
 def test_arxiv_entry_with_published_doi() -> None:
-    """An entry's arxiv:doi (the published version) becomes the record's DOI."""
+    """A preprint keeps arXiv's DOI; the published DOI becomes a related link."""
     client, _ = client_for(arxiv_pages()[:1])
     records = [
         r
         for p in ArxivConnector(client).search(source_query("arxiv", 3), context())
         for r in p.records
     ]
-    assert any(r.doi == "10.1007/978-3-031-34111-3_19" for r in records)
+    assert all(r.doi == f"10.48550/arxiv.{r.source_ids['arxiv']}" for r in records)
+    linked = [r for r in records if r.related]
+    assert linked and linked[0].related == [
+        {"relation": "preprint_of", "doi": "10.1007/978-3-031-34111-3_19"}
+    ]
 
 
 # --- Publish or Perish import -----------------------------------------------------
@@ -335,3 +340,14 @@ def test_publish_or_perish_missing_export(pop_csv: Optional[str]) -> None:
     ctx = context(protocol_dir=DEMO_RESULTS, pop_csv=pop_csv)
     with pytest.raises(MissingImportError):
         list(PublishOrPerishConnector().search(source_query("gscholar_pop"), ctx))
+
+
+def test_semantic_scholar_arxiv_doi_is_still_a_preprint() -> None:
+    """A paper whose only DOI is arXiv's (10.48550) is a preprint."""
+    paper = {
+        "paperId": "P",
+        "title": "T",
+        "venue": "arXiv.org",
+        "externalIds": {"ArXiv": "2101.1", "DOI": "10.48550/arXiv.2101.1"},
+    }
+    assert paper_to_record(paper).is_preprint

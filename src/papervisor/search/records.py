@@ -24,7 +24,10 @@ class Record:
 
     ``source_ids`` keeps each source's own identifier (OpenAlex work id,
     Semantic Scholar paper id, arXiv id), which citation snowballing (#34)
-    needs. It is an addition to the contract's field list.
+    needs. ``related`` links other versions of the same work, such as
+    ``{"relation": "preprint_of", "doi": ...}`` for an arXiv preprint whose
+    published version is known; deduplication (#33) resolves these links to
+    record ids. Both are additions to the contract's field list.
     """
 
     title: str
@@ -41,6 +44,7 @@ class Record:
     source_ids: Dict[str, str] = field(default_factory=dict)
     found_by: List[Dict[str, str]] = field(default_factory=list)
     snowball: List[Dict[str, str]] = field(default_factory=list)
+    related: List[Dict[str, Any]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """Store the DOI in canonical form and tidy the title."""
@@ -70,6 +74,7 @@ class Record:
             "source_ids": dict(self.source_ids),
             "found_by": [dict(entry) for entry in self.found_by],
             "snowball": [dict(entry) for entry in self.snowball],
+            "related": [dict(entry) for entry in self.related],
         }
         data.update({name: None for name in SCREENING_FIELDS + FULLTEXT_FIELDS})
         return data

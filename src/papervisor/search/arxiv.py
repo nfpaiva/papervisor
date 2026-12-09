@@ -86,9 +86,12 @@ def entry_to_record(entry: Any) -> Record:
     arxiv_id = _arxiv_id(entry.findtext("atom:id", default="", namespaces=NS))
     published = entry.findtext("atom:published", default="", namespaces=NS)
     journal_ref = clean_text(entry.findtext("arxiv:journal_ref", namespaces=NS))
+    published_doi = clean_text(entry.findtext("arxiv:doi", namespaces=NS))
     return Record(
         title=entry.findtext("atom:title", default="", namespaces=NS),
-        doi=clean_text(entry.findtext("arxiv:doi", namespaces=NS)),
+        # The preprint's own DOI: the published version is a separate report,
+        # linked through ``related`` (see #33).
+        doi=arxiv_doi(arxiv_id) if arxiv_id else None,
         authors=[
             name
             for name in (
@@ -105,7 +108,15 @@ def entry_to_record(entry: Any) -> Record:
         oa_pdf_url=links.get("pdf"),
         is_preprint=True,
         source_ids={"arxiv": arxiv_id} if arxiv_id else {},
+        related=(
+            [{"relation": "preprint_of", "doi": published_doi}] if published_doi else []
+        ),
     )
+
+
+def arxiv_doi(arxiv_id: str) -> str:
+    """Return the DOI arXiv registers for every paper (DataCite, 10.48550)."""
+    return f"10.48550/arxiv.{arxiv_id.lower()}"
 
 
 def _links(entry: Any) -> Dict[str, str]:
