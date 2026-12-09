@@ -209,6 +209,34 @@ def test_years_one_apart_merge_with_the_same_first_author(
     assert len(corpus(tmp_path)) == (1 if merged else 2)
 
 
+def test_generational_suffixes_are_not_surnames(tmp_path: Path) -> None:
+    """ "John Smith Jr." and "Alice Jones Jr." are different first authors."""
+    add_run(
+        tmp_path,
+        "r1",
+        [
+            rec(
+                "openalex", title="Introduction", year=2020, authors=["John Smith Jr."]
+            ),
+            rec(
+                "semantic_scholar",
+                title="Introduction",
+                year=2020,
+                authors=["Alice Jones Jr."],
+            ),
+            rec(
+                "arxiv",
+                title="Introduction",
+                year=2020,
+                authors=["J. Smith"],
+                is_preprint=False,
+            ),
+        ],
+    )
+    dedupe(tmp_path)
+    assert sorted(len(r["found_by"]) for r in corpus(tmp_path)) == [1, 2]
+
+
 def test_different_dois_are_reported_not_merged(tmp_path: Path) -> None:
     """Same title and year but two DOIs: a possible duplicate for a person."""
     add_run(

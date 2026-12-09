@@ -38,6 +38,7 @@ from ..identifiers import make_record_id, normalize_doi, normalize_title
 
 ARXIV_DOI_PREFIX = "10.48550/arxiv."
 MIN_TITLE_WORDS = 3
+NAME_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "iv"})
 PREPRINT_OF, PUBLISHED_AS = "preprint_of", "published_as"
 
 
@@ -78,6 +79,8 @@ class Item:
         """The first author's normalised surname, or ''."""
         authors = self.data.get("authors") or []
         words = normalize_title(str(authors[0])).split() if authors else []
+        while len(words) > 1 and words[-1] in NAME_SUFFIXES:
+            words.pop()  # "John Smith Jr." -> smith
         return words[-1] if words else ""
 
     def id_keys(self) -> Set[str]:
