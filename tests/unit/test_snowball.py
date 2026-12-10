@@ -331,6 +331,7 @@ def test_included_records_are_expanded_both_ways(tmp_path: Path) -> None:
         {
             "direction": "backward",
             "from_record_id": corpus[0]["record_id"],
+            "from_source_id": "openalex:w1",
             "source": "openalex",
         }
     ]
@@ -565,3 +566,121 @@ def test_a_looked_up_seed_found_again_is_not_expanded_twice(tmp_path: Path) -> N
         depth=3,
     )
     assert oa.expanded == [("W5", FORWARD), ("W6", FORWARD)]
+
+
+# --- identity follows dedupe's rules (review of #43) ---------------------------
+
+
+def test_the_latest_snowball_run_gives_the_metadata(tmp_path: Path) -> None:
+    """Without found_by, the run folder still breaks ties: newest wins."""
+    out = tmp_path / "out"
+    path = write_protocol(tmp_path)
+    corpus = [corpus_record(1, "include")]
+    write_corpus(out, corpus)
+    for count, hour in ((5, 1), (12, 2)):
+        found = rec(2)
+        found.cited_by_count = count
+        oa = FakeSource("openalex", {("W1", BACKWARD): [found]})
+        run_snowball(
+            load_protocol(path),
+            path,
+            out,
+            corpus,
+            Settings(sources=["openalex"], directions=[BACKWARD]),
+            lambda name: oa,
+            env={},
+            now=NOW.replace(hour=hour),
+        )
+    result = run_dedupe("demo", out, now=NOW)
+    two = next(r for r in result.records if r["source_ids"].get("openalex") == "W2")
+    assert two["cited_by_count"] == 12
+    assert all("_run" not in r for r in result.records)
+
+
+def test_a_seed_doi_never_matches_another_doi_by_title(tmp_path: Path) -> None:
+    """Same title and year but another DOI: the seed is its own report."""
+    protocol = load_protocol(
+        write_protocol(
+            tmp_path,
+            [{"doi": "10.1000/x", "title": "Paper number 1 on routing", "year": 2020}],
+        )
+    )
+    starts = plan_seeds(protocol, [corpus_record(1, "exclude", doi="10.1000/y")])
+    assert [(s.origin, s.work.doi) for s in starts] == [("protocol", "10.1000/x")]
+
+
+def test_a_corpus_record_known_only_by_title_is_not_expanded(tmp_path: Path) -> None:
+    """A screened record without DOI or source ids is still recognised."""
+    from_scholar = {**corpus_record(9, "exclude"), "source_ids": {}}
+    oa = FakeSource(
+        "openalex", {("W1", FORWARD): [rec(9), rec(2)], ("W2", FORWARD): [rec(3)]}
+    )
+    snowball(
+        tmp_path,
+        [corpus_record(1, "include"), from_scholar],
+        {"openalex": oa},
+        directions=[FORWARD],
+        depth=2,
+    )
+    assert oa.expanded == [("W1", FORWARD), ("W2", FORWARD)]
+
+
+def test_a_journal_article_sharing_its_preprints_arxiv_id_is_expanded(
+    tmp_path: Path,
+) -> None:
+    """Another DOI and preprint status: not the corpus preprint."""
+    preprint = {
+        **corpus_record(7, None, doi="10.48550/arxiv.2101.00007"),
+        "is_preprint": True,
+        "source_ids": {"arxiv": "2101.00007"},
+    }
+    article = Record(
+        title="Paper number 7 on routing",
+        doi="10.1000/journal",
+        year=2021,
+        source_ids={"semantic_scholar": "p7", "arxiv": "2101.00007"},
+    )
+    s2 = FakeSource(
+        "semantic_scholar",
+        {("p1", FORWARD): [article], ("p7", FORWARD): [rec(8, "s2")]},
+    )
+    seed = corpus_record(1, "include", source_ids={"semantic_scholar": "p1"})
+    snowball(
+        tmp_path,
+        [seed, preprint],
+        {"semantic_scholar": s2},
+        directions=[FORWARD],
+        depth=2,
+    )
+    assert s2.expanded == [("p1", FORWARD), ("p7", FORWARD)]
+
+
+def test_same_title_parents_keep_their_own_descendants(tmp_path: Path) -> None:
+    """Two 'Introduction' papers of one year share a t: id; links still
+    point at the right one after dedupe gives the second a #2 suffix."""
+    intro = [
+        Record(title="Introduction", year=2020, source_ids={"openalex": f"W{n}"})
+        for n in (2, 3)
+    ]
+    oa = FakeSource(
+        "openalex",
+        {
+            ("W1", FORWARD): intro,
+            ("W2", FORWARD): [rec(4)],
+            ("W3", FORWARD): [rec(5)],
+        },
+    )
+    snowball(
+        tmp_path,
+        [corpus_record(1, "include")],
+        {"openalex": oa},
+        directions=[FORWARD],
+        depth=2,
+    )
+    result = run_dedupe("demo", tmp_path / "out", now=NOW)
+    by_source = {r["source_ids"].get("openalex"): r for r in result.records}
+    assert by_source["W2"]["record_id"] != by_source["W3"]["record_id"]
+    for child, parent in (("W4", "W2"), ("W5", "W3")):
+        [entry] = by_source[child]["snowball"]
+        assert entry["from_record_id"] == by_source[parent]["record_id"]
+        assert "from_source_id" not in entry

@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ..identifiers import make_record_id
 from ..search.records import FULLTEXT_FIELDS, SCREENING_FIELDS
+from .corpus import RUN_FIELD
 from .matching import Item
 
 METADATA_FIELDS = (
@@ -72,8 +73,8 @@ def _found(item: Item) -> Dict[str, Any]:
 
 
 def _run(item: Item) -> str:
-    """The run a search record comes from."""
-    return str(_found(item).get("run", ""))
+    """The run a record comes from."""
+    return str(_found(item).get("run") or item.data.get(RUN_FIELD) or "")
 
 
 def _rank(item: Item) -> Tuple[int, int]:

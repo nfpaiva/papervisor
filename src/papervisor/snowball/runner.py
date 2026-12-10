@@ -19,7 +19,13 @@ Records found carry no ``found_by``, and one ``snowball`` entry
 ``{from_record_id, direction, source}`` per seed that led to them:
 ``backward`` means the seed cites the record, ``forward`` that the record
 cites the seed. A protocol seed not in the corpus is written too, with
-direction ``seed``, so it is screened like the rest.
+direction ``seed``, so it is screened like the rest. In the run, each entry
+also names its seed by source id (``from_source_id``, e.g. ``openalex:w12``):
+two seeds can share a ``t:`` id, and dedupe uses it to point the entry at
+the right record, then drops it.
+
+Whether a record is in the corpus, was expanded already, or is the seed
+itself is decided by dedupe's rules (see :mod:`.identity`).
 """
 
 import json
@@ -27,17 +33,16 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from .. import __version__
-from ..dedupe.matching import Item
-from ..identifiers import normalize_title
 from ..protocol.model import Protocol
 from ..protocol.queries import run_metadata
 from ..search.base import Page, SearchContext
 from ..search.http import SearchError
 from ..search.records import Record
 from ..search.runner import new_run_dir
+from .identity import Known
 from .sources import BACKWARD, FORWARD, CitationSource, Work
 
 KIND = "snowball"
@@ -82,6 +87,15 @@ class Start:
     record_id: Optional[str] = None
     source_ids: Dict[str, str] = field(default_factory=dict)
     unresolved: Dict[str, str] = field(default_factory=dict)
+    # Records naming this start (corpus record, records found or looked up).
+    identities: List[Dict[str, Any]] = field(default_factory=list)
+
+    def known(self) -> "Known[bool]":
+        """The start's identities, to recognise it among records found."""
+        known: Known[bool] = Known()
+        for data in self.identities:
+            known.add(data, True)
+        return known
 
     def to_dict(self) -> Dict[str, Any]:
         """Return the run.json entry."""
@@ -141,47 +155,30 @@ class SnowballResult:
         ]
 
 
-def keys_of(data: Mapping[str, Any]) -> Set[str]:
-    """The DOI and source-id keys naming a record (see dedupe.matching.Item)."""
-    item = Item(dict(data))
-    return ({f"doi:{item.doi}"} if item.doi else set()) | item.source_keys()
-
-
 def plan_seeds(protocol: Protocol, corpus: List[Dict[str, Any]]) -> List[Start]:
     """The level-1 starts: included corpus records, then protocol seeds.
 
-    A protocol seed already in the corpus (same DOI, or same title and year)
-    is expanded as that corpus record, once.
+    A protocol seed already in the corpus (by dedupe's rules: a seed given
+    with a DOI never matches a record with another DOI) is expanded as that
+    corpus record, once. A seed given as a title alone matches by title.
     """
     starts = [_corpus_start(r) for r in corpus if r.get("screen_decision") == INCLUDE]
-    by_key: Dict[str, Dict[str, Any]] = {}
+    in_corpus: Known[Dict[str, Any]] = Known()
     for record in corpus:
-        for key in keys_of(record) | {_title_key(record.get("title"), None)}:
-            by_key.setdefault(key, record)
-        by_key.setdefault(_title_key(record.get("title"), record.get("year")), record)
+        in_corpus.add(record, record)
     planned = {start.record_id for start in starts}
     for seed in protocol.seeds:
-        work = Work(doi=seed.doi, title=seed.title, year=seed.year)
-        match = next((by_key[k] for k in _seed_keys(work) if k in by_key), None)
+        data = {"doi": seed.doi, "title": seed.title, "year": seed.year}
+        match = in_corpus.find(data, any_year=True)
         if match is None:
-            starts.append(Start(work, 1, ORIGIN_PROTOCOL, seed.doi or seed.title or ""))
+            work = Work(doi=seed.doi, title=seed.title, year=seed.year)
+            start = Start(work, 1, ORIGIN_PROTOCOL, seed.doi or seed.title or "")
+            start.identities = [{"doi": seed.doi}] if seed.doi else []
+            starts.append(start)
         elif match["record_id"] not in planned:
             planned.add(match["record_id"])
             starts.append(_corpus_start(match))
     return starts
-
-
-def _title_key(title: Any, year: Any) -> str:
-    """``title:{normalised title}|{year}``."""
-    return f"title:{normalize_title(str(title or ''))}|{year if year else ''}"
-
-
-def _seed_keys(work: Work) -> List[str]:
-    """Keys to find a protocol seed in the corpus by."""
-    keys = [f"doi:{work.doi}"] if work.doi else []
-    if work.title and normalize_title(work.title):
-        keys.append(_title_key(work.title, work.year))
-    return keys
 
 
 def _corpus_start(record: Dict[str, Any]) -> Start:
@@ -199,6 +196,7 @@ def _corpus_start(record: Dict[str, Any]) -> Start:
         ORIGIN_CORPUS,
         record.get("doi") or record.get("title") or record["record_id"],
         record_id=record["record_id"],
+        identities=[record],
     )
 
 
@@ -222,7 +220,7 @@ def run_snowball(
         {name: source_for(name) for name in settings.sources},
         settings,
         SearchContext(env=dict(os.environ if env is None else env)),
-        set().union(*(keys_of(r) for r in corpus)),
+        corpus,
         progress or (lambda message: None),
     )
     starts = plan_seeds(protocol, corpus)
@@ -252,7 +250,7 @@ class _Snowball:
         sources: Dict[str, CitationSource],
         settings: Settings,
         context: SearchContext,
-        corpus_keys: Set[str],
+        corpus: List[Dict[str, Any]],
         progress: Progress,
     ) -> None:
         """Prepare a run writing under ``run_dir``."""
@@ -260,11 +258,13 @@ class _Snowball:
         self.sources = sources
         self.settings = settings
         self.context = context
-        self.corpus_keys = corpus_keys
         self.progress = progress
         self.found: Dict[str, Dict[str, _Found]] = {name: {} for name in sources}
         self.page_count: Dict[str, int] = {name: 0 for name in sources}
-        self.expanded: Set[str] = set()
+        self.in_corpus: Known[bool] = Known()
+        for record in corpus:
+            self.in_corpus.add(record, True)
+        self.expanded: Known[bool] = Known()
         self.starts: List[Start] = []
         self.expansions: List[Expansion] = []
 
@@ -280,17 +280,14 @@ class _Snowball:
     def _expand_start(self, start: Start) -> None:
         """Expand one start on every source and in every direction."""
         self.starts.append(start)
-        self.expanded |= keys_of(
-            {"doi": start.work.doi, "source_ids": start.work.source_ids}
-        )
         for name, source in self.sources.items():
             source_id = self._resolve(start, name, source)
             if source_id is None:
                 continue
-            # Ids a lookup found name this start too, for later levels.
-            self.expanded |= keys_of({"source_ids": {name: source_id}})
             for direction in self.settings.directions:
                 self._expand(start, name, source, source_id, direction)
+        for data in start.identities:
+            self.expanded.add(data, True)
 
     def _resolve(
         self, start: Start, name: str, source: CitationSource
@@ -314,6 +311,7 @@ class _Snowball:
             start.unresolved[name] = ""
             return None
         start.source_ids[name] = record.source_ids[name]
+        start.identities.append(record.to_dict())
         if start.record_id is None:  # a protocol seed not in the corpus
             start.record_id = record.record_id
         if start.origin == ORIGIN_PROTOCOL:
@@ -332,8 +330,12 @@ class _Snowball:
         self.progress(f"{direction:<8} {start.label} on {name}")
         expansion = Expansion(start.record_id, name, direction, start.depth)
         self.expansions.append(expansion)
-        own = keys_of({"doi": start.work.doi, "source_ids": start.source_ids})
-        edge = {"from_record_id": start.record_id, "direction": direction}
+        own = start.known()
+        edge = {
+            "from_record_id": start.record_id,
+            "direction": direction,
+            "from_source_id": f"{name}:{source_id.lower()}",
+        }
         records: List[Record] = []
         try:
             pages = source.neighbours(
@@ -350,7 +352,7 @@ class _Snowball:
             expansion.status = STATUS_ERROR
             expansion.error = f"{type(exc).__name__}: {exc}"
         for record in records[: self.settings.max_per_record]:
-            if not keys_of(record.to_dict()) & own:  # a record citing itself
+            if record.to_dict() not in own:  # not the seed itself
                 self._add(name, record, edge)
                 expansion.records += 1
 
@@ -372,20 +374,21 @@ class _Snowball:
 
     def _frontier(self, level: int) -> List[Start]:
         """The records found so far that are neither in the corpus nor expanded."""
-        skip = self.corpus_keys | self.expanded
-        groups: List[Tuple[Record, Dict[str, str]]] = []
-        group_of: Dict[str, int] = {}
+        groups: List[Tuple[Record, Dict[str, str], List[Dict[str, Any]]]] = []
+        grouped: Known[int] = Known()
         for name, found in self.found.items():
             for entry in found.values():
                 record, source_id = entry.record, entry.record.source_ids.get(name)
-                keys = keys_of(record.to_dict())
-                if not source_id or keys & skip:
+                data = record.to_dict()
+                if not source_id or data in self.in_corpus or data in self.expanded:
                     continue
-                index = next((group_of[k] for k in keys if k in group_of), len(groups))
-                if index == len(groups):
-                    groups.append((record, {}))
+                index = grouped.find(data)
+                if index is None:
+                    index = len(groups)
+                    groups.append((record, {}, []))
                 groups[index][1][name] = source_id
-                group_of.update({key: index for key in keys})
+                groups[index][2].append(data)
+                grouped.add(data, index)
         return [
             Start(
                 Work(record.doi, record.title, record.year, ids),
@@ -393,8 +396,9 @@ class _Snowball:
                 ORIGIN_FOUND,
                 record.doi or record.title,
                 record_id=record.record_id,
+                identities=identities,
             )
-            for record, ids in groups
+            for record, ids, identities in groups
         ]
 
     def write_records(self) -> Dict[str, int]:
