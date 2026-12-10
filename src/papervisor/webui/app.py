@@ -6,10 +6,13 @@ current one):
 
 - ``/``: the review, its counts and the PRISMA flow;
 - ``/records?show=&q=&page=``: the records, filtered by decision and text;
-- ``/record?id=``: one record, its decisions and history, and the form to
-  decide at title/abstract or (once its full text is there) full text.
+- ``/record?id=``: one record, its decisions and history, its full text,
+  and the form to decide at title/abstract or (once its full text is there)
+  full text;
+- ``/fulltext/...``: getting and serving full texts (see
+  :mod:`.fulltext_routes`).
 
-Decisions are posted to ``/decide`` with a per-session token, so another
+Forms post a per-session token, so another
 web page cannot post one through the browser. Requests naming any host but
 this computer (or one allowed with ``--allow-host``) are refused, so a page
 whose domain is pointed at 127.0.0.1 (DNS rebinding) cannot read the corpus.
@@ -28,7 +31,6 @@ from flask import (
     redirect,
     render_template,
     request,
-    session,
     url_for,
 )
 
@@ -40,6 +42,10 @@ from ..corpus.screening import (
     TITLE_ABSTRACT,
     current_decisions,
 )
+from ..fulltext.fetch import MAX_PDF_BYTES
+from ..fulltext.runner import Retriever
+from .forms import form_token, require_token
+from .fulltext_routes import register_fulltext_routes
 from .store import (
     FILTERS,
     Decision,
@@ -61,14 +67,18 @@ FILTER_LABELS = {
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 # Listening addresses, not names: never accepted as a Host header.
 ANY_ADDRESS = frozenset({"", "0.0.0.0", "::"})  # nosec B104
-TOKEN = "csrf_token"  # nosec B105 - the form field's name, not a secret
 
 
-def create_app(store: ReviewStore, allowed_hosts: Iterable[str] = ()) -> Flask:
+def create_app(
+    store: ReviewStore,
+    allowed_hosts: Iterable[str] = (),
+    retriever: Optional[Retriever] = None,
+) -> Flask:
     """Build the Flask app serving ``store``'s review.
 
     Only requests for this computer's names, or for ``allowed_hosts``, are
-    served.
+    served. ``retriever`` gets full texts (by default with the environment's
+    API keys and contact address, as ``papervisor fulltext``).
     """
     hosts = LOCAL_HOSTS | {_hostname(h) for h in allowed_hosts} - ANY_ADDRESS
     app = Flask(__name__)
@@ -76,6 +86,12 @@ def create_app(store: ReviewStore, allowed_hosts: Iterable[str] = ()) -> Flask:
         "PAPERVISOR_SECRET_KEY"
     ) or secrets.token_hex(32)
     app.config["STORE"] = store
+    app.config["MAX_CONTENT_LENGTH"] = MAX_PDF_BYTES + 2**20  # a PDF and a form
+    register_fulltext_routes(
+        app,
+        store,
+        retriever or Retriever(store.out_dir, store.protocol.id, os.environ),
+    )
 
     @app.before_request
     def known_host() -> None:
@@ -90,7 +106,7 @@ def create_app(store: ReviewStore, allowed_hosts: Iterable[str] = ()) -> Flask:
             "protocol": store.protocol,
             "stage_labels": STAGE_LABELS,
             "filter_labels": FILTER_LABELS,
-            "token": _token(),
+            "token": form_token(),
             "decision_of": current_decision,
         }
 
@@ -158,9 +174,7 @@ def create_app(store: ReviewStore, allowed_hosts: Iterable[str] = ()) -> Flask:
     @app.route("/decide", methods=["POST"])
     def decide() -> Any:
         """Record a decision from the form, then show the record or the next."""
-        sent = request.form.get(TOKEN)
-        if not sent or sent != session.get(TOKEN):
-            abort(400, "The form expired: reload the page and try again.")
+        require_token()
         record_id = request.form.get("id", "")
         found = store.find(record_id)
         if found is None:
@@ -191,6 +205,7 @@ def create_app(store: ReviewStore, allowed_hosts: Iterable[str] = ()) -> Flask:
 
     @app.errorhandler(400)
     @app.errorhandler(404)
+    @app.errorhandler(413)
     def error(exc: Any) -> Any:
         """A plain page for bad requests and unknown records."""
         return (
@@ -209,13 +224,6 @@ def _next_target(store: ReviewStore, record_id: str) -> str:
             return url_for("record", id=following["record_id"])
         flash("No records left to screen.", "info")
     return url_for("record", id=record_id)
-
-
-def _token() -> str:
-    """This session's form token, created on first use."""
-    if TOKEN not in session:
-        session[TOKEN] = secrets.token_hex(16)
-    return str(session[TOKEN])
 
 
 def _int(value: Optional[str], default: int) -> int:

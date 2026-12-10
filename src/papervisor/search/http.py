@@ -14,7 +14,7 @@ from .. import __version__
 
 USER_AGENT = f"papervisor/{__version__}"
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
-SECRET_PARAMS = frozenset({"api_key", "mailto"})
+SECRET_PARAMS = frozenset({"api_key", "mailto", "email"})  # email: Unpaywall
 SECRET_HEADERS = frozenset({"x-api-key", "authorization"})
 # A failed body may come in any of these; UTF-8 also covers ASCII and Latin-1
 # for the plain-ASCII keys and addresses sources use.

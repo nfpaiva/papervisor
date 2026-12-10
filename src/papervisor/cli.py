@@ -7,6 +7,7 @@ from typing import Dict, Any
 from .core import Papervisor
 from .corpus.commands import register_corpus_parsers, run_corpus_command
 from .dedupe.commands import register_dedupe_parser, run_dedupe_command
+from .fulltext.commands import register_fulltext_parser, run_fulltext_command
 from .protocol.commands import register_protocol_parser, run_protocol_command
 from .search.commands import register_search_parser, run_search_command
 from .snowball.commands import register_snowball_parser, run_snowball_command
@@ -135,6 +136,7 @@ def main() -> None:
     register_dedupe_parser(subparsers)
     register_snowball_parser(subparsers)
     register_corpus_parsers(subparsers)
+    register_fulltext_parser(subparsers)
     register_web_parser(subparsers)
 
     args = parser.parse_args()
@@ -157,6 +159,9 @@ def main() -> None:
 
     if args.command in ("export", "import-decisions", "prisma"):
         sys.exit(run_corpus_command(args))
+
+    if args.command == "fulltext":
+        sys.exit(run_fulltext_command(args))
 
     if args.command == "web":
         sys.exit(run_web_command(args))

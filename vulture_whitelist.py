@@ -363,3 +363,10 @@ _.completed  # noqa: F821  (attribute access marks the field as used)
 _.common  # noqa: F821
 _.overview  # noqa: F821
 _.known_host  # noqa: F821
+
+# --- src/papervisor/webui/fulltext_routes.py ---
+# Flask calls these through @app.route.
+_.fulltext_pdf  # noqa: F821
+_.fulltext_text  # noqa: F821
+_.fulltext_fetch  # noqa: F821
+_.fulltext_upload  # noqa: F821

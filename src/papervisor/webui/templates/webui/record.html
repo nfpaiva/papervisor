@@ -17,7 +17,6 @@
       {% for found in record.found_by or [] %}{{ found.source }} ({{ found.query_id }}){% if not loop.last %}, {% endif %}{% endfor %}
       {% if record.snowball %}{% if record.found_by %}; {% endif %}snowballing ({{ record.snowball | length }} link{{ "" if record.snowball | length == 1 else "s" }}){% endif %}
     </dd>
-    {% if record.fulltext_status %}<dt>Full text</dt><dd>{{ record.fulltext_status }}</dd>{% endif %}
   </dl>
 </div>
 
@@ -25,6 +24,39 @@
 <h2>Abstract</h2>
 <div class="card">{{ record.abstract }}</div>
 {% endif %}
+
+<h2>Full text</h2>
+<div class="card">
+  {% set status = record.fulltext_status %}
+  <p>
+    {% if status == "extracted" %}<span class="badge include">PDF and text</span>
+    {% elif status == "retrieved" %}<span class="badge borderline">PDF only</span>
+    {% elif status in ("not_found", "not_retrieved") %}<span class="badge exclude">not found</span>
+    {% else %}<span class="muted">not fetched yet</span>{% endif %}
+    {% if record.fulltext_path %} <a href="{{ url_for('fulltext_pdf', id=record.record_id) }}" target="_blank">Open the PDF</a>{% endif %}
+    {% if record.fulltext_text_path %} · <a href="{{ url_for('fulltext_text', id=record.record_id) }}" target="_blank">Its text</a>{% endif %}
+    {% if record.fulltext_source %}<span class="muted"> · from {{ "an upload" if record.fulltext_source == "upload" else record.fulltext_source }}</span>{% endif %}
+  </p>
+  {% if record.fulltext_error %}<p class="muted">{{ record.fulltext_error }}</p>{% endif %}
+  <form method="post" action="{{ url_for('fulltext_fetch') }}" class="row">
+    <input type="hidden" name="csrf_token" value="{{ token }}">
+    <input type="hidden" name="id" value="{{ record.record_id }}">
+    <button type="submit">{{ "Look for it again" if record.fulltext_path else "Find and download" }}</button>
+    <span class="muted">open-access links, arXiv, then lookups by DOI</span>
+  </form>
+  <form method="post" action="{{ url_for('fulltext_url') }}" class="row">
+    <input type="hidden" name="csrf_token" value="{{ token }}">
+    <input type="hidden" name="id" value="{{ record.record_id }}">
+    <input type="text" name="url" placeholder="https://… link to the PDF" size="48">
+    <button type="submit">Download from link</button>
+  </form>
+  <form method="post" action="{{ url_for('fulltext_upload') }}" enctype="multipart/form-data" class="row">
+    <input type="hidden" name="csrf_token" value="{{ token }}">
+    <input type="hidden" name="id" value="{{ record.record_id }}">
+    <input type="file" name="pdf" accept="application/pdf,.pdf">
+    <button type="submit">Upload PDF</button>
+  </form>
+</div>
 
 <h2>Decision</h2>
 <div class="card">
