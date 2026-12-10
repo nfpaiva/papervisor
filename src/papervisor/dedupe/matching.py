@@ -222,13 +222,13 @@ def _claim(
     for key in sorted(item.seen_keys()):
         for candidate in candidates.get(key, []):
             slot = (candidate, occurrence)
-            if slot not in claimed and _compatible(items[candidate], item):
+            if slot not in claimed and compatible(items[candidate], item):
                 claimed.add(slot)
                 return candidate
     return None
 
 
-def _compatible(first: Item, second: Item) -> bool:
+def compatible(first: Item, second: Item) -> bool:
     """Same preprint status, and no source id that differs between them."""
     if first.is_preprint != second.is_preprint:
         return False

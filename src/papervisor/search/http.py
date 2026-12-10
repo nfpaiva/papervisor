@@ -58,8 +58,13 @@ class PoliteClient:
         url: str,
         params: Optional[Mapping[str, Any]] = None,
         headers: Optional[Mapping[str, str]] = None,
+        not_found_ok: bool = False,
     ) -> Any:
-        """Return the successful response, or raise SearchError."""
+        """Return the successful response, or raise SearchError.
+
+        With ``not_found_ok``, an HTTP 404 is returned too (a lookup that
+        found nothing), for the caller to check ``status_code``.
+        """
         self._check_not_blocked()
         merged = {"User-Agent": USER_AGENT, **(headers or {})}
         secrets = _secrets(params, merged)
@@ -81,6 +86,8 @@ class PoliteClient:
                     f"request not sent ({type(exc).__name__}): check the API key "
                     "and other settings for this source"
                 ) from None
+            if response.status_code == 404 and not_found_ok:
+                return response
             if response.status_code not in RETRY_STATUSES:
                 return self._checked(response, secrets)
             last_problem = f"HTTP {response.status_code}"

@@ -6,6 +6,7 @@ adds or enriches records. Records already in the corpus are never dropped
 and keep their ids and screening decisions.
 """
 
+import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -61,6 +62,7 @@ def run_dedupe(
     clustering = cluster(items)
     records, record_of = _merge_groups(items, clustering)
     _link_versions(records, record_of, items, clustering.links)
+    _resolve_snowball(records)
     report = build_report(
         items,
         clustering,
@@ -186,6 +188,38 @@ def _resolved(
         resolved,
         key=lambda e: (str(e.get("relation")), str(e.get("record_id") or e.get("doi"))),
     )
+
+
+def _resolve_snowball(records: List[Dict[str, Any]]) -> None:
+    """Point each snowball entry at the record its seed was merged into.
+
+    A snowball run names each seed by the id its metadata gave and by its
+    source id (``from_source_id``). Two seeds can share a ``t:`` id, and
+    after merging an id may be another record's alias, so the source id
+    decides when exactly one record holds it; the aliases otherwise. The
+    source id is then dropped: the corpus keeps ``{from_record_id,
+    direction, source}``.
+    """
+    canonical: Dict[str, str] = {}
+    by_source: Dict[str, Optional[str]] = {}
+    for record in records:
+        for alias in record.get("aliases") or []:
+            canonical.setdefault(alias, record["record_id"])
+        for key in Item(record).source_keys():
+            seen = by_source.setdefault(key, record["record_id"])
+            if seen != record["record_id"]:
+                by_source[key] = None  # held by two records: ambiguous
+    for record in records:
+        entries: Dict[str, Dict[str, Any]] = {}
+        for entry in record.get("snowball") or []:
+            entry = dict(entry)
+            via = str(entry.pop("from_source_id", "") or "").lower()
+            seed = entry.get("from_record_id")
+            target = by_source.get(via) or canonical.get(str(seed))
+            if target:
+                entry["from_record_id"] = target
+            entries.setdefault(json.dumps(entry, sort_keys=True), entry)
+        record["snowball"] = [entries[key] for key in sorted(entries)]
 
 
 def _context(

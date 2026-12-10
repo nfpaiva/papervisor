@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ..identifiers import make_record_id
 from ..search.records import FULLTEXT_FIELDS, SCREENING_FIELDS
+from .corpus import RUN_FIELD
 from .matching import Item
 
 METADATA_FIELDS = (
@@ -65,14 +66,15 @@ def merge_group(members: List[Item]) -> Dict[str, Any]:
 
 
 def _found(item: Item) -> Dict[str, Any]:
-    """Where a search record was found (its first found_by entry)."""
-    found: Dict[str, Any] = (item.data.get("found_by") or [{}])[0]
+    """Where a record was found: its first found_by entry, else snowball entry."""
+    entries = item.data.get("found_by") or item.data.get("snowball") or [{}]
+    found: Dict[str, Any] = entries[0]
     return found
 
 
 def _run(item: Item) -> str:
-    """The run a search record comes from."""
-    return str(_found(item).get("run", ""))
+    """The run a record comes from."""
+    return str(_found(item).get("run") or item.data.get(RUN_FIELD) or "")
 
 
 def _rank(item: Item) -> Tuple[int, int]:

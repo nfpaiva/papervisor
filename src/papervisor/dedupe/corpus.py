@@ -16,6 +16,9 @@ from ..search.arxiv import arxiv_doi
 
 CORPUS_JSONL = "corpus.jsonl"
 CORPUS_CSV = "corpus.csv"
+# The run a record was read from, kept on run records for merging only (a
+# snowballed record has no found_by to tell); never written to the corpus.
+RUN_FIELD = "_run"
 
 
 class DedupeError(ValueError):
@@ -53,7 +56,9 @@ def load_runs(out_dir: Path, protocol_id: str) -> RunRecords:
             continue
         result.runs.append(run_dir.name)
         for path in sorted(run_dir.glob("*/*/records.jsonl")):
-            result.records.extend(upgrade_record(r) for r in read_jsonl(path))
+            result.records.extend(
+                {**upgrade_record(r), RUN_FIELD: run_dir.name} for r in read_jsonl(path)
+            )
     if foreign:
         raise DedupeError(
             f"runs from another protocol than {protocol_id!r} in {out_dir}: "
