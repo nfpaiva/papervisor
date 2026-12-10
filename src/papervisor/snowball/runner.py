@@ -95,6 +95,8 @@ class Start:
     record_id: Optional[str] = None
     source_ids: Dict[str, str] = field(default_factory=dict)
     unresolved: Dict[str, str] = field(default_factory=dict)
+    # Per source, the pages of its lookup (a failed one included), as saved.
+    lookups: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
     # Records naming this start (corpus record, records found or looked up).
     identities: List[Dict[str, Any]] = field(default_factory=list)
 
@@ -114,6 +116,7 @@ class Start:
             "depth": self.depth,
             "source_ids": dict(self.source_ids),
             "unresolved": dict(self.unresolved),
+            "lookups": {name: list(pages) for name, pages in self.lookups.items()},
         }
 
 
@@ -315,10 +318,11 @@ class _Snowball:
         try:
             lookup = source.lookup(start.work, self.context)
         except (SearchError, ValueError, OSError) as exc:
-            start.unresolved[name] = self._failure(name, exc)[0]
+            start.unresolved[name], failed = self._failure(name, exc)
+            if failed is not None:
+                start.lookups[name] = [failed]
             return None
-        for page in lookup.pages:
-            self._save(name, page)
+        start.lookups[name] = [self._save(name, page) for page in lookup.pages]
         record = lookup.record
         if record is None or not record.source_ids.get(name):
             start.unresolved[name] = ""

@@ -370,6 +370,12 @@ def test_protocol_seeds_are_looked_up_and_added(tmp_path: Path) -> None:
     assert found["W6"]["snowball"][0]["from_record_id"] == "doi:10.1000/seed"
     run = json.loads((result.run_dir / "run.json").read_text())
     assert run["counts"]["seeds"] == 3 and run["counts"]["seeds_not_found"] == 1
+    lookups = {s["record_id"]: s["lookups"] for s in run["starts"]}
+    assert lookups[corpus[0]["record_id"]] == {}  # has an OpenAlex id: no lookup
+    assert [p["page"] for p in lookups["doi:10.1000/seed"]["openalex"]] == [
+        "openalex/snowball/page_0002.json"  # after W1's expansion
+    ]
+    assert len(lookups[None]["openalex"]) == 1  # not found, but asked
 
 
 def test_depth_two_expands_new_records_only_with_known_ids(tmp_path: Path) -> None:
@@ -805,3 +811,28 @@ def test_an_unreadable_page_is_kept_and_the_run_goes_on(tmp_path: Path) -> None:
     assert failed.read_bytes() == b"<html>bad gateway, x-api-key: ***</html>"
     assert set(written(result, "semantic_scholar")) == {"p7"}
     assert "s3cr3t-key" not in (result.run_dir / "run.json").read_text()
+
+
+def test_an_unreadable_lookup_is_kept_with_its_seed(tmp_path: Path) -> None:
+    """A seed whose lookup could not be read lists the saved page and request."""
+    http, _ = client((b"<html>bad gateway</html>", 200))
+    out = tmp_path / "out"
+    write_corpus(out, [])
+    path = write_protocol(tmp_path, seeds=["10.1000/seed"])
+    result = run_snowball(
+        load_protocol(path),
+        path,
+        out,
+        [],
+        Settings(sources=["semantic_scholar"], directions=[BACKWARD]),
+        lambda name: SemanticScholarCitations(http),
+        env={},
+        now=NOW,
+    )
+    run = json.loads((result.run_dir / "run.json").read_text())
+    [seed] = run["starts"]
+    assert "JSONDecodeError" in seed["unresolved"]["semantic_scholar"]
+    [failed] = seed["lookups"]["semantic_scholar"]
+    assert failed["page"] == "semantic_scholar/snowball/page_0001.failed.json"
+    assert failed["url"].endswith("/paper/DOI:10.1000/seed")
+    assert (result.run_dir / failed["page"]).read_bytes() == b"<html>bad gateway</html>"
