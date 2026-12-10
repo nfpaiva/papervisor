@@ -405,6 +405,82 @@ def test_a_failed_retry_keeps_the_pdf_already_there(tmp_path: Path) -> None:
     assert corpus(out)["doi:10.1000/1"]["fulltext_status"] == EXTRACTED
 
 
+def test_a_failed_fetch_keeps_an_upload_made_meanwhile(tmp_path: Path) -> None:
+    """The failure is judged on the record as it is when written, not as read."""
+    item = record(1, url="https://down.example/a.pdf")
+    _, out = write_review(tmp_path, [item])
+    retriever(out, FakeWeb()).from_upload(item, PDF)  # while the fetch runs
+    outcome = retriever(out, FakeWeb()).fetch(item)  # item: read before upload
+    assert outcome.status == NOT_RETRIEVED
+    saved = corpus(out)["doi:10.1000/1"]
+    assert saved["fulltext_status"] == EXTRACTED
+    assert saved["fulltext_source"] == "upload" and saved["fulltext_error"] is None
+
+
+def test_an_unreadable_pdf_is_skipped_and_never_replaces_a_good_one(
+    tmp_path: Path,
+) -> None:
+    """The next link is tried; with none left, the earlier PDF and text stay."""
+    broken = b"%PDF-1.4 truncated"
+    item = record(
+        1, oa_pdf_url="https://oa.example/b.pdf", url="https://pub.example/a.pdf"
+    )
+    _, out = write_review(tmp_path, [item])
+    web = FakeWeb(
+        {
+            "https://oa.example/b.pdf": (broken, 200, ""),
+            "https://pub.example/a.pdf": (PDF, 200, ""),
+        }
+    )
+    outcome = retriever(out, web).fetch(item)
+    assert outcome.status == EXTRACTED
+    assert outcome.source == "https://pub.example/a.pdf"
+    saved = corpus(out)["doi:10.1000/1"]
+    only_broken = FakeWeb({"https://pub.example/a.pdf": (broken, 200, "")})
+    failed = retriever(out, only_broken).fetch(record(1, url=item["url"]))
+    assert failed.status == NOT_RETRIEVED and "unreadable PDF" in (failed.error or "")
+    with pytest.raises(FulltextError, match="unreadable PDF"):
+        retriever(out, FakeWeb()).from_upload(item, broken)
+    assert corpus(out)["doi:10.1000/1"] == saved
+    assert (out / saved["fulltext_path"]).read_bytes() == PDF
+    assert "reinforcement" in (out / saved["fulltext_text_path"]).read_text()
+    assert not list((out / "fulltext").glob(".staged-*"))
+
+
+def test_a_scan_replaces_the_text_of_an_earlier_pdf(tmp_path: Path) -> None:
+    """The PDF and its text always go together: no stale text is left."""
+    item = record(1)
+    _, out = write_review(tmp_path, [item])
+    get = retriever(out, FakeWeb())
+    first = get.from_upload(item, PDF)
+    text = out / corpus(out)["doi:10.1000/1"]["fulltext_text_path"]
+    assert first.status == EXTRACTED and text.exists()
+    assert get.from_upload(item, BLANK).status == RETRIEVED
+    saved = corpus(out)["doi:10.1000/1"]
+    assert saved["fulltext_text_path"] is None and not text.exists()
+    assert (out / saved["fulltext_path"]).read_bytes() == BLANK
+    assert not list((out / "fulltext").glob(".staged-*"))
+
+
+def test_an_upload_over_the_size_cap_is_refused(tmp_path: Path) -> None:
+    """Uploads have the same cap as downloads."""
+    item = record(1)
+    _, out = write_review(tmp_path, [item])
+    get = retriever(out, FakeWeb())
+    get.fetcher.max_bytes = len(PDF) - 1
+    with pytest.raises(FulltextError, match="larger than"):
+        get.from_upload(item, PDF)
+    assert "fulltext_status" not in corpus(out)["doi:10.1000/1"]
+
+
+def test_each_lookup_service_has_its_own_client() -> None:
+    """One service's rate limit or Retry-After does not hold up the others."""
+    clients = list(Locator({}).clients.values())
+    assert len(clients) == 3 and len({id(c) for c in clients}) == 3
+    shared = FakeApis()
+    assert all(c is shared for c in Locator({}, shared).clients.values())
+
+
 def test_uploads_and_links_must_be_pdfs(tmp_path: Path) -> None:
     """A scan without text is kept as 'retrieved'; non-PDFs are refused."""
     item = record(1)

@@ -82,7 +82,9 @@ def register_fulltext_routes(
             flash("Choose a PDF file to upload.", "error")
         else:
             try:
-                _report(retriever.from_upload(found, upload.read()))
+                # one byte over the cap is enough for from_upload to refuse it
+                content = upload.read(retriever.fetcher.max_bytes + 1)
+                _report(retriever.from_upload(found, content))
             except FulltextError as exc:
                 flash(f"Not saved: {exc}", "error")
         return redirect(url_for("record", id=found["record_id"]))

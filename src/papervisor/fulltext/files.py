@@ -19,10 +19,12 @@ any field another tool adds):
 """
 
 import hashlib
+import os
 import re
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from ..corpus.decisions import record_index
 from ..corpus.prisma import write_prisma
@@ -80,22 +82,23 @@ def resolve_inside(out_dir: Path, relpath: Optional[str]) -> Optional[Path]:
     return path if path.is_relative_to(root) and path.is_file() else None
 
 
-def set_fields(
+Change = Callable[[Dict[str, Any]], Optional[Dict[str, Any]]]
+
+
+def update_record(
     out_dir: Path,
     protocol_id: str,
     record_id: str,
-    fields: Dict[str, Any],
+    change: Change,
     now: Optional[datetime] = None,
 ) -> Dict[str, Any]:
-    """Set full-text fields on one record (by id or alias); return the record.
+    """Change one record's full-text fields (by id or alias); return the record.
 
-    Read, changed and written under the corpus lock, then PRISMA is
-    recomputed: a report not retrieved leaves the flow.
+    Under the corpus lock, ``change`` gets the record as it is now and
+    returns the fields to set, or None to leave it. It may also move files
+    into place: they and the fields then change together, so two attempts
+    on one record cannot interleave. PRISMA is recomputed after a change.
     """
-    stamped = {**fields, "fulltext_at": (now or datetime.now(timezone.utc)).isoformat()}
-    unknown = sorted(set(stamped) - set(FIELDS))
-    if unknown:
-        raise FulltextError(f"not full-text fields: {', '.join(unknown)}")
     out_dir = Path(out_dir)
     with corpus_lock(out_dir):
         if not (out_dir / CORPUS_JSONL).is_file():
@@ -105,7 +108,35 @@ def set_fields(
         if position is None:
             raise FulltextError(f"record_id {record_id!r} is not in the corpus")
         record = records[position]
+        fields = change(record)
+        if fields is None:
+            return record
+        stamp = (now or datetime.now(timezone.utc)).isoformat()
+        stamped = {**fields, "fulltext_at": stamp}
+        unknown = sorted(set(stamped) - set(FIELDS))
+        if unknown:
+            raise FulltextError(f"not full-text fields: {', '.join(unknown)}")
         record.update(stamped)
         write_corpus(out_dir, records)
         write_prisma(out_dir, records, protocol_id)
     return record
+
+
+def set_fields(
+    out_dir: Path,
+    protocol_id: str,
+    record_id: str,
+    fields: Dict[str, Any],
+    now: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """Set full-text fields on one record (by id or alias); return the record."""
+    return update_record(out_dir, protocol_id, record_id, lambda _: fields, now)
+
+
+def staging_file(out_dir: Path, suffix: str) -> Path:
+    """A new private file in the full-text folder, for one attempt's work."""
+    folder = Path(out_dir) / FULLTEXT_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    descriptor, name = tempfile.mkstemp(dir=folder, prefix=".staged-", suffix=suffix)
+    os.close(descriptor)
+    return Path(name)

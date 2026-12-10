@@ -20,6 +20,7 @@ from ..search.http import PoliteClient, SearchError
 from ..search.semantic_scholar import auth_headers
 from ..search.base import SearchContext
 
+SERVICES = ("OpenAlex", "Semantic Scholar", "Unpaywall")
 ARXIV_PDF = "https://arxiv.org/pdf/{}"
 ARXIV_DOI_PREFIX = "10.48550/arxiv."
 OPENALEX_WORK = "https://api.openalex.org/works/doi:{}"
@@ -36,9 +37,17 @@ class Locator:
         client: Optional[PoliteClient] = None,
         notes: Optional[List[str]] = None,
     ) -> None:
-        """Use ``env`` for keys and contact; ``client`` for the API lookups."""
+        """Use ``env`` for keys and contact.
+
+        Each service gets its own HTTP client, kept for the Locator's life,
+        so one service's rate limit or long ``Retry-After`` never holds up
+        the others. ``client``, if given, serves all of them (for tests).
+        """
         self.env = env
-        self.client = client or PoliteClient(min_interval=1.0, max_retries=2)
+        self.clients = {
+            name: client or PoliteClient(min_interval=1.0, max_retries=2)
+            for name in SERVICES
+        }
         self.notes = notes if notes is not None else []
 
     def candidates(self, record: Mapping[str, Any]) -> Iterator[str]:
@@ -104,7 +113,7 @@ class Locator:
     ) -> Dict[str, Any]:
         """A lookup's JSON object; nothing (with a note) if it failed."""
         try:
-            response = self.client.get(
+            response = self.clients[name].get(
                 url, params=params, headers=headers, not_found_ok=True
             )
             if response.status_code == 404:
