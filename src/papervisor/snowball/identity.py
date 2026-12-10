@@ -8,7 +8,18 @@ year, with the same preprint status and no conflicting source id. A journal
 article sharing its preprint's arXiv id is thus a different report.
 """
 
-from typing import Any, Dict, Generic, List, Mapping, Optional, Set, Tuple, TypeVar
+from typing import (
+    Any,
+    Dict,
+    Generic,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    TypeVar,
+)
 
 from ..dedupe.matching import MIN_TITLE_WORDS, Item, compatible
 
@@ -16,11 +27,28 @@ T = TypeVar("T")
 ANY_YEAR = "*"
 
 
-def same_report(first: Item, second: Item) -> bool:
-    """Whether two records sharing a key are the same report."""
+def same_report(first: Item, second: Item, status_known: bool = True) -> bool:
+    """Whether two records sharing a key are the same report.
+
+    Without ``status_known`` (a protocol seed, which says nothing about being
+    a preprint), the preprint status is not compared.
+    """
     if first.doi and second.doi:
         return first.doi == second.doi
-    return compatible(first, second)
+    if status_known:
+        return compatible(first, second)
+    ids_a = first.data.get("source_ids") or {}
+    ids_b = second.data.get("source_ids") or {}
+    return all(
+        str(ids_a[name]).lower() == str(ids_b[name]).lower()
+        for name in ids_a.keys() & ids_b.keys()
+    )
+
+
+def same_as_all(data: Mapping[str, Any], members: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether ``data`` is the same report as every member of a group."""
+    item = Item(dict(data))
+    return all(same_report(item, Item(dict(member))) for member in members)
 
 
 def _keys(item: Item, any_year: bool = False) -> Set[str]:
@@ -52,18 +80,25 @@ class Known(Generic[T]):
         for key in keys:
             self._by_key.setdefault(key, []).append((item, value))
 
-    def find(self, data: Mapping[str, Any], any_year: bool = False) -> Optional[T]:
-        """The value of the first known record that is the same report.
+    def find(self, data: Mapping[str, Any], seed: bool = False) -> Optional[T]:
+        """The value of the first known record that is the same report."""
+        matches = self.find_all(data, seed)
+        return matches[0] if matches else None
 
-        ``any_year`` lets a record without a year (a protocol seed given as
-        a bare title) match a known record of any year by title.
+    def find_all(self, data: Mapping[str, Any], seed: bool = False) -> List[T]:
+        """The values of every known record that is the same report, in order.
+
+        ``seed`` is for a protocol seed: given as a bare title it matches a
+        known record of any year, and its preprint status is unknown.
         """
         item = Item(dict(data))
-        for key in sorted(_keys(item, any_year)):
+        values: List[T] = []
+        for key in sorted(_keys(item, any_year=seed)):
             for other, value in self._by_key.get(key, []):
-                if same_report(item, other):
-                    return value
-        return None
+                if same_report(item, other, status_known=not seed):
+                    if value not in values:
+                        values.append(value)
+        return values
 
     def __contains__(self, data: Mapping[str, Any]) -> bool:
         """Whether a known record is the same report as ``data``."""

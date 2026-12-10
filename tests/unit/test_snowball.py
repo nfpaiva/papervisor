@@ -684,3 +684,89 @@ def test_same_title_parents_keep_their_own_descendants(tmp_path: Path) -> None:
         [entry] = by_source[child]["snowball"]
         assert entry["from_record_id"] == by_source[parent]["record_id"]
         assert "from_source_id" not in entry
+
+
+def test_a_title_seed_matches_an_included_preprint(tmp_path: Path) -> None:
+    """A seed says nothing about being a preprint: it still matches one."""
+    preprint = corpus_record(1, "include", is_preprint=True)
+    protocol = load_protocol(write_protocol(tmp_path, ["Paper number 1 on routing"]))
+    starts = plan_seeds(protocol, [preprint])
+    assert [(s.origin, s.record_id) for s in starts] == [
+        ("corpus", preprint["record_id"])
+    ]
+
+
+def test_a_report_expanded_on_one_source_is_still_followed_on_another(
+    tmp_path: Path,
+) -> None:
+    """B, expanded on OpenAlex at level 2, turns up on Semantic Scholar at
+    level 2 too (via C): its Semantic Scholar id is followed at level 3."""
+    oa = FakeSource("openalex", {("W1", FORWARD): [rec(2, doi="10.1000/b")]})
+    s2 = FakeSource(
+        "semantic_scholar",
+        {
+            ("p1", FORWARD): [rec(3, "s2")],
+            ("p3", FORWARD): [rec(2, "s2", doi="10.1000/b")],
+        },
+    )
+    seed = corpus_record(
+        1, "include", source_ids={"openalex": "W1", "semantic_scholar": "p1"}
+    )
+    snowball(
+        tmp_path,
+        [seed],
+        {"openalex": oa, "semantic_scholar": s2},
+        directions=[FORWARD],
+        depth=3,
+    )
+    assert oa.expanded == [("W1", FORWARD), ("W2", FORWARD)]
+    assert s2.expanded == [("p1", FORWARD), ("p3", FORWARD), ("p2", FORWARD)]
+
+
+def test_a_record_without_doi_does_not_bridge_two_dois(tmp_path: Path) -> None:
+    """Same title and year, but two DOIs: both Semantic Scholar records are
+    followed, even though the DOI-less OpenAlex copy matches each."""
+    oa = FakeSource("openalex", {("W1", FORWARD): [rec(2)]})
+    s2 = FakeSource(
+        "semantic_scholar",
+        {
+            ("p1", FORWARD): [
+                Record(
+                    title="Paper number 2 on routing",
+                    doi="10.1000/x",
+                    year=2020,
+                    source_ids={"semantic_scholar": "px"},
+                ),
+                Record(
+                    title="Paper number 2 on routing",
+                    doi="10.1000/y",
+                    year=2020,
+                    source_ids={"semantic_scholar": "py"},
+                ),
+            ]
+        },
+    )
+    seed = corpus_record(
+        1, "include", source_ids={"openalex": "W1", "semantic_scholar": "p1"}
+    )
+    snowball(
+        tmp_path,
+        [seed],
+        {"openalex": oa, "semantic_scholar": s2},
+        directions=[FORWARD],
+        depth=2,
+    )
+    assert sorted(s2.expanded) == [("p1", FORWARD), ("px", FORWARD), ("py", FORWARD)]
+    assert oa.expanded == [("W1", FORWARD), ("W2", FORWARD)]
+
+
+def test_a_title_fallback_never_accepts_another_doi() -> None:
+    """After a DOI miss, a same-title work with another DOI is rejected."""
+    http, _ = client(
+        oa_page(),
+        oa_page(
+            oa_work(8, "Routing calls, a survey", doi="https://doi.org/10.1000/other")
+        ),
+    )
+    work = Work(doi="10.1000/x", title="Routing calls, a survey")
+    assert OpenAlexCitations(http).lookup(work, CONTEXT).record is None

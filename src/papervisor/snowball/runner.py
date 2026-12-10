@@ -42,7 +42,7 @@ from ..search.base import Page, SearchContext
 from ..search.http import SearchError
 from ..search.records import Record
 from ..search.runner import new_run_dir
-from .identity import Known
+from .identity import Known, same_as_all
 from .sources import BACKWARD, FORWARD, CitationSource, Work
 
 KIND = "snowball"
@@ -169,7 +169,7 @@ def plan_seeds(protocol: Protocol, corpus: List[Dict[str, Any]]) -> List[Start]:
     planned = {start.record_id for start in starts}
     for seed in protocol.seeds:
         data = {"doi": seed.doi, "title": seed.title, "year": seed.year}
-        match = in_corpus.find(data, any_year=True)
+        match = in_corpus.find(data, seed=True)
         if match is None:
             work = Work(doi=seed.doi, title=seed.title, year=seed.year)
             start = Start(work, 1, ORIGIN_PROTOCOL, seed.doi or seed.title or "")
@@ -264,7 +264,9 @@ class _Snowball:
         self.in_corpus: Known[bool] = Known()
         for record in corpus:
             self.in_corpus.add(record, True)
-        self.expanded: Known[bool] = Known()
+        # Per source: a report expanded on one source may still turn up on
+        # another under an id that source has not followed yet.
+        self.expanded: Dict[str, Known[bool]] = {name: Known() for name in sources}
         self.starts: List[Start] = []
         self.expansions: List[Expansion] = []
 
@@ -280,14 +282,17 @@ class _Snowball:
     def _expand_start(self, start: Start) -> None:
         """Expand one start on every source and in every direction."""
         self.starts.append(start)
+        followed = []
         for name, source in self.sources.items():
             source_id = self._resolve(start, name, source)
             if source_id is None:
                 continue
+            followed.append(name)
             for direction in self.settings.directions:
                 self._expand(start, name, source, source_id, direction)
-        for data in start.identities:
-            self.expanded.add(data, True)
+        for name in followed:
+            for data in start.identities:
+                self.expanded[name].add(data, True)
 
     def _resolve(
         self, start: Start, name: str, source: CitationSource
@@ -380,11 +385,25 @@ class _Snowball:
             for entry in found.values():
                 record, source_id = entry.record, entry.record.source_ids.get(name)
                 data = record.to_dict()
-                if not source_id or data in self.in_corpus or data in self.expanded:
+                if (
+                    not source_id
+                    or data in self.in_corpus
+                    or data in self.expanded[name]
+                ):
                     continue
-                index = grouped.find(data)
-                if index is None:
-                    index = len(groups)
+                # Join a group only if the record is the same report as all
+                # its members (a record without a DOI must not bridge two
+                # DOIs) and the group has no other id on this source.
+                index = next(
+                    (
+                        i
+                        for i in grouped.find_all(data)
+                        if groups[i][1].get(name, source_id) == source_id
+                        and same_as_all(data, groups[i][2])
+                    ),
+                    len(groups),
+                )
+                if index == len(groups):
                     groups.append((record, {}, []))
                 groups[index][1][name] = source_id
                 groups[index][2].append(data)

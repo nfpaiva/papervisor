@@ -80,8 +80,11 @@ class CitationSource(Protocol):
 
 
 def title_matches(record: Record, work: Work) -> bool:
-    """The same normalised title, and years at most one apart when both known."""
+    """The same normalised title, years at most one apart when both known, and
+    no other DOI (two DOIs are two reports, as in dedupe)."""
     if not work.title or normalize_title(record.title) != normalize_title(work.title):
+        return False
+    if work.doi and record.doi and work.doi.lower() != record.doi.lower():
         return False
     return work.year is None or record.year is None or abs(record.year - work.year) <= 1
 
