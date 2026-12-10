@@ -11,6 +11,8 @@ from ..protocol.loader import load_protocol
 from .files import EXTRACTED, FULLTEXT_DIR, FulltextError
 from .runner import ALL, SELECTIONS, SOUGHT, Outcome, Retriever, select
 
+ERROR = "error"  # the attempt itself failed, e.g. the record left the corpus
+
 
 def register_fulltext_parser(subparsers: Any) -> None:
     """Add the ``fulltext`` command to the CLI."""
@@ -77,11 +79,11 @@ def run_fulltext_command(
         try:
             outcome = retriever.fetch(record)
         except FulltextError as exc:  # e.g. the record left the corpus meanwhile
-            outcome = Outcome(record["record_id"], "error", error=str(exc))
+            outcome = Outcome(record["record_id"], ERROR, error=str(exc))
         outcomes.append(outcome)
         print(f"    {outcome.status}" + (f": {outcome.error}" if outcome.error else ""))
     _summary(outcomes, retriever.locator.notes)
-    return 0
+    return 1 if any(o.status == ERROR for o in outcomes) else 0
 
 
 def _summary(outcomes: List[Outcome], notes: List[str]) -> None:

@@ -10,7 +10,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import requests
 
@@ -55,10 +55,14 @@ class Staged:
     """One attempt's PDF, read and checked, not yet in place."""
 
     pdf: Path
-    text: str
+    text: Optional[Path]  # None when the PDF has no text (a scan)
     pages: int
     source: str
     error: Optional[str] = None
+
+    def discard(self) -> None:
+        """Remove the staged files that were not put in place."""
+        _remove(self.pdf, self.text)
 
 
 class Retriever:
@@ -140,38 +144,46 @@ class Retriever:
         return self._publish(record, staged)
 
     def _stage(self, content: bytes, source: str) -> Staged:
-        """Write a PDF to a private file and read it; NotAPDF if unreadable.
+        """Write a PDF and its text to private files; NotAPDF if unreadable.
 
         A PDF that cannot be opened is refused, so it never replaces a good
         one and the search goes on; one that opens without text (a scan) is
-        kept.
+        kept. Both files are written here, outside the lock, so nothing
+        is left to write once the published pair starts to change.
         """
-        pdf = staging_file(self.out_dir, ".pdf")
-        pdf.write_bytes(content)
+        staged = Staged(staging_file(self.out_dir, ".pdf"), None, 0, source)
         try:
-            text, pages = extract_text(pdf)
-        except ValueError as exc:
-            pdf.unlink(missing_ok=True)
-            raise NotAPDF(f"unreadable PDF ({exc})") from exc
-        error = None if text.strip() else "no text in the PDF (a scan?)"
-        return Staged(pdf, text if text.strip() else "", pages, source, error)
+            staged.pdf.write_bytes(content)
+            try:
+                text, staged.pages = extract_text(staged.pdf)
+            except ValueError as exc:
+                raise NotAPDF(f"unreadable PDF ({exc})") from exc
+            if text.strip():
+                staged.text = staging_file(self.out_dir, ".txt")
+                staged.text.write_text(text, encoding="utf-8")
+            else:
+                staged.error = "no text in the PDF (a scan?)"
+        except BaseException:
+            staged.discard()
+            raise
+        return staged
 
     def _publish(self, record: Mapping[str, Any], staged: Staged) -> Outcome:
-        """Put a staged PDF and its text in place and set the fields, together."""
+        """Put a staged PDF and its text in place and set the fields, together.
+
+        Under the lock the published PDF and text are moved aside, the
+        staged ones moved in, and the fields set; if any of it fails, the
+        earlier pair is moved back, so the files always match the corpus.
+        """
         record_id = str(record["record_id"])
         pdf_rel, text_rel = pdf_relpath(record_id), text_relpath(record_id)
         status = EXTRACTED if staged.text else RETRIEVED
-        out_dir = self.out_dir
+        swap = _Swap(self.out_dir)
 
         def put_in_place(_: Dict[str, Any]) -> Dict[str, Any]:
             """Move the files in, under the lock, and return the fields."""
-            os.replace(staged.pdf, out_dir / pdf_rel)
-            if staged.text:
-                text_file = staging_file(out_dir, ".txt")
-                text_file.write_text(staged.text, encoding="utf-8")
-                os.replace(text_file, out_dir / text_rel)
-            else:
-                (out_dir / text_rel).unlink(missing_ok=True)  # an older text
+            swap.put(staged.pdf, pdf_rel)
+            swap.put(staged.text, text_rel)  # None: an older text goes
             return {
                 "fulltext_status": status,
                 "fulltext_path": pdf_rel,
@@ -181,9 +193,10 @@ class Retriever:
             }
 
         try:
-            self._update(record, put_in_place)
+            self._update(record, put_in_place, swap.undo)
         finally:
-            staged.pdf.unlink(missing_ok=True)  # still there if it failed
+            staged.discard()  # still there if it failed
+            swap.forget()
         return Outcome(
             record_id,
             status,
@@ -196,6 +209,7 @@ class Retriever:
         self,
         record: Mapping[str, Any],
         change: Callable[[Dict[str, Any]], Optional[Dict[str, Any]]],
+        undo: Optional[Callable[[], None]] = None,
     ) -> None:
         """Change the record's full-text fields in the corpus, under its lock."""
         update_record(
@@ -204,7 +218,47 @@ class Retriever:
             str(record["record_id"]),
             change,
             self.now() if self.now else None,
+            undo,
         )
+
+
+class _Swap:
+    """Replaces published files, keeping the old ones until it is safe."""
+
+    def __init__(self, out_dir: Path) -> None:
+        """Work in ``out_dir``'s full-text folder."""
+        self.out_dir = out_dir
+        self.placed: List[Path] = []
+        self.kept: List[Tuple[Path, Path]] = []  # (old file moved aside, its place)
+
+    def put(self, new: Optional[Path], relpath: str) -> None:
+        """Move what is at ``relpath`` aside, then ``new`` (if any) there."""
+        target = self.out_dir / relpath
+        if target.exists():
+            aside = staging_file(self.out_dir, target.suffix)
+            os.replace(target, aside)
+            self.kept.append((aside, target))
+        if new is not None:
+            os.replace(new, target)
+            self.placed.append(target)
+
+    def undo(self) -> None:
+        """Remove what was put in and move the old files back."""
+        _remove(*self.placed)
+        for aside, target in self.kept:
+            os.replace(aside, target)
+        self.placed, self.kept = [], []
+
+    def forget(self) -> None:
+        """Drop the old files once the new ones are in the corpus."""
+        _remove(*(aside for aside, _ in self.kept))
+
+
+def _remove(*paths: Optional[Path]) -> None:
+    """Delete files that may not exist."""
+    for path in paths:
+        if path is not None:
+            path.unlink(missing_ok=True)
 
 
 def select(
@@ -227,7 +281,8 @@ def select(
         missing = [rid for rid in ids if rid not in index]
         if missing:
             raise FulltextError(f"not in the corpus: {', '.join(missing)}")
-        return [records[index[rid]] for rid in dict.fromkeys(ids)]
+        positions = dict.fromkeys(index[rid] for rid in ids)  # an alias and its id
+        return [records[position] for position in positions]
     chosen = []
     for record in records:
         if which == SOUGHT and not _sought(record):

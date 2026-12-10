@@ -28,7 +28,14 @@ from typing import Any, Callable, Dict, Optional
 
 from ..corpus.decisions import record_index
 from ..corpus.prisma import write_prisma
-from ..dedupe.corpus import CORPUS_JSONL, corpus_lock, read_jsonl, write_corpus
+from ..dedupe.corpus import (
+    CORPUS_CSV,
+    CORPUS_JSONL,
+    corpus_lock,
+    read_jsonl,
+    write_csv,
+    write_jsonl,
+)
 
 FULLTEXT_DIR = "fulltext"
 EXTRACTED = "extracted"
@@ -91,13 +98,16 @@ def update_record(
     record_id: str,
     change: Change,
     now: Optional[datetime] = None,
+    undo: Optional[Callable[[], None]] = None,
 ) -> Dict[str, Any]:
     """Change one record's full-text fields (by id or alias); return the record.
 
     Under the corpus lock, ``change`` gets the record as it is now and
     returns the fields to set, or None to leave it. It may also move files
     into place: they and the fields then change together, so two attempts
-    on one record cannot interleave. PRISMA is recomputed after a change.
+    on one record cannot interleave. If ``change`` or writing corpus.jsonl
+    fails, ``undo`` runs, still under the lock, to put the files back.
+    PRISMA is recomputed after a change.
     """
     out_dir = Path(out_dir)
     with corpus_lock(out_dir):
@@ -108,18 +118,29 @@ def update_record(
         if position is None:
             raise FulltextError(f"record_id {record_id!r} is not in the corpus")
         record = records[position]
-        fields = change(record)
-        if fields is None:
-            return record
-        stamp = (now or datetime.now(timezone.utc)).isoformat()
-        stamped = {**fields, "fulltext_at": stamp}
-        unknown = sorted(set(stamped) - set(FIELDS))
-        if unknown:
-            raise FulltextError(f"not full-text fields: {', '.join(unknown)}")
-        record.update(stamped)
-        write_corpus(out_dir, records)
+        try:
+            fields = change(record)
+            if fields is None:
+                return record
+            record.update(_stamped(fields, now))
+            write_jsonl(out_dir / CORPUS_JSONL, records)  # atomic: all or nothing
+        except BaseException:
+            if undo is not None:
+                undo()
+            raise
+        write_csv(out_dir / CORPUS_CSV, records)  # views of corpus.jsonl
         write_prisma(out_dir, records, protocol_id)
     return record
+
+
+def _stamped(fields: Dict[str, Any], now: Optional[datetime]) -> Dict[str, Any]:
+    """The fields with ``fulltext_at``; FulltextError if one is not ours."""
+    stamp = (now or datetime.now(timezone.utc)).isoformat()
+    stamped = {**fields, "fulltext_at": stamp}
+    unknown = sorted(set(stamped) - set(FIELDS))
+    if unknown:
+        raise FulltextError(f"not full-text fields: {', '.join(unknown)}")
+    return stamped
 
 
 def set_fields(

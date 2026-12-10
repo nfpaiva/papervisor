@@ -4,6 +4,8 @@ import argparse
 import io
 import json
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
@@ -329,6 +331,38 @@ def test_fetches_are_spaced() -> None:
     assert waits == [pytest.approx(0.6)]
 
 
+def test_threads_sharing_a_fetcher_take_turns() -> None:
+    """The web UI's requests share one Fetcher: no two take the same slot."""
+    now = [0.0]
+
+    def clock() -> float:
+        time.sleep(0.001)  # let the other threads in
+        return now[0]
+
+    def sleep(seconds: float) -> None:
+        time.sleep(0.001)
+        now[0] += seconds  # only waiting moves this clock
+
+    get = Fetcher(
+        session=FakeWeb({"https://a.example/ok": (PDF, 200, "")}),
+        min_interval=1.0,
+        sleep=sleep,
+        clock=clock,
+    )
+    start = threading.Barrier(4)
+
+    def download() -> None:
+        start.wait()
+        get.pdf("https://a.example/ok")
+
+    threads = [threading.Thread(target=download) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert now[0] == pytest.approx(3.0)  # each after the first waited its second
+
+
 def test_text_is_extracted(tmp_path: Path) -> None:
     """The text and page count of a PDF; an unreadable file is an error."""
     path = tmp_path / "a.pdf"
@@ -462,6 +496,28 @@ def test_a_scan_replaces_the_text_of_an_earlier_pdf(tmp_path: Path) -> None:
     assert not list((out / "fulltext").glob(".staged-*"))
 
 
+def test_a_failed_save_puts_the_earlier_pdf_and_text_back(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """If the corpus cannot be written, the files go back to match it."""
+    item = record(1)
+    _, out = write_review(tmp_path, [item])
+    get = retriever(out, FakeWeb())
+    get.from_upload(item, PDF)
+    saved = corpus(out)["doi:10.1000/1"]
+
+    def disk_full(*_: Any) -> None:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr("papervisor.dedupe.corpus.atomic_write", disk_full)
+    with pytest.raises(OSError, match="No space"):
+        get.from_upload(item, BLANK)
+    assert corpus(out)["doi:10.1000/1"] == saved
+    assert (out / saved["fulltext_path"]).read_bytes() == PDF
+    assert "reinforcement" in (out / saved["fulltext_text_path"]).read_text()
+    assert not list((out / "fulltext").glob(".staged-*"))
+
+
 def test_an_upload_over_the_size_cap_is_refused(tmp_path: Path) -> None:
     """Uploads have the same cap as downloads."""
     item = record(1)
@@ -517,6 +573,7 @@ def test_select_sought_records_without_a_pdf(tmp_path: Path) -> None:
     assert ids(select(records, retry=True, out_dir=tmp_path)) == ["1", "2", "6"]
     assert ids(select(records, "all", out_dir=tmp_path)) == ["1", "2", "3", "4", "7"]
     assert ids(select(records, record_ids=["t:old7", "doi:10.1000/5"])) == ["7", "5"]
+    assert ids(select(records, record_ids=["t:old7", "doi:10.1000/7"])) == ["7"]
     with pytest.raises(FulltextError, match="doi:nope"):
         select(records, record_ids=["doi:nope"])
 
@@ -543,6 +600,27 @@ def test_cli_fetches_sought_records(tmp_path: Path, capsys: Any) -> None:
     assert "2 record(s) to fetch" in printed
     assert "Done: 1 extracted, 1 not_found." in printed
     assert corpus(out)["doi:10.1000/1"]["fulltext_status"] == EXTRACTED
+
+
+def test_cli_fails_when_an_attempt_fails(tmp_path: Path, capsys: Any) -> None:
+    """Scripts can tell: a record that errors makes the exit code nonzero."""
+
+    class Gone(Retriever):
+        def fetch(self, record: Any) -> Any:
+            raise FulltextError("record_id 'doi:10.1000/1' is not in the corpus")
+
+    protocol, out = write_review(tmp_path, [record(1)])
+    args = argparse.Namespace(
+        protocol=str(protocol),
+        out=str(out),
+        select="sought",
+        record=[],
+        retry=False,
+        dry_run=False,
+    )
+    make = lambda o, pid: Gone(o, pid, {}, Locator({}, FakeApis()))  # noqa: E731
+    assert run_fulltext_command(args, make) == 1
+    assert "Done: 1 error." in capsys.readouterr().out
 
 
 def test_cli_dry_run_lists_and_downloads_nothing(

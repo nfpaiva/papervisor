@@ -5,6 +5,7 @@ after any leading whitespace) and stays under ``MAX_PDF_BYTES``; landing
 pages, login walls and oversized files are refused with a reason.
 """
 
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -42,6 +43,9 @@ class Fetcher:
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
     _last: Optional[float] = field(default=None, init=False, repr=False)
+    _turn: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False
+    )
 
     def pdf(self, url: str) -> bytes:
         """The PDF at ``url``; raise NotAPDF or requests.RequestException."""
@@ -64,11 +68,16 @@ class Fetcher:
         return content
 
     def _wait(self) -> None:
-        """Keep requests ``min_interval`` apart."""
-        now = self.clock()
-        if self._last is not None and now - self._last < self.min_interval:
-            self.sleep(self.min_interval - (now - self._last))
-        self._last = self.clock()
+        """Keep requests ``min_interval`` apart, across threads too.
+
+        The web UI shares one Fetcher between requests: each waits its turn
+        under the lock, so two never take the same slot.
+        """
+        with self._turn:
+            now = self.clock()
+            if self._last is not None and now - self._last < self.min_interval:
+                self.sleep(self.min_interval - (now - self._last))
+            self._last = self.clock()
 
 
 def extract_text(pdf: Path) -> Tuple[str, int]:
