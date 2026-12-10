@@ -4,10 +4,13 @@ Layout under the output directory (see #30)::
 
     runs/{run_id}/run.json
     runs/{run_id}/{source}/{query_id}/page_001.json   raw responses, as received
+    runs/{run_id}/{source}/{query_id}/page_002.failed.json   one that could not be read
     runs/{run_id}/{source}/{query_id}/records.jsonl   parsed records, one per line
 
 A failing query does not stop the run: its error is recorded in run.json and
-the next query starts. Deduplication across queries and runs is #33.
+the next query starts. A response that arrived but could not be read is kept
+as ``page_NNN.failed.{ext}`` (secrets redacted) and its request is listed with
+the others. Deduplication across queries and runs is #33.
 """
 
 import json
@@ -21,7 +24,7 @@ from .. import __version__
 from ..protocol.model import Protocol
 from ..protocol.queries import SourceQuery, build_source_queries, run_metadata
 from .base import Connector, MissingImportError, SearchContext
-from .http import SearchError
+from .http import SearchError, env_secrets, redact, redact_bytes, redact_request
 from .records import Record
 
 STATUS_OK = "ok"
@@ -161,7 +164,13 @@ def _run_query(
     except MissingImportError as exc:
         outcome.status, outcome.error = STATUS_MISSING_IMPORT, str(exc)
     except (SearchError, ValueError, OSError) as exc:
-        outcome.status, outcome.error = STATUS_ERROR, f"{type(exc).__name__}: {exc}"
+        secrets = env_secrets(env)
+        outcome.status = STATUS_ERROR
+        outcome.error = redact(f"{type(exc).__name__}: {exc}", secrets)
+        if isinstance(exc, SearchError) and exc.raw is not None:
+            name = f"page_{outcome.pages + 1:03d}.failed.{exc.raw_ext}"
+            _write_bytes(query_dir / name, redact_bytes(exc.raw, secrets))
+            outcome.requests.append(redact_request(exc.request, secrets))
     kept = records[: query.max_results]
     _write_records(query_dir / "records.jsonl", kept, query, run_id)
     outcome.records = len(kept)

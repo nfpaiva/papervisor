@@ -39,10 +39,12 @@ class FakeResponse:
         self.status_code = status
         self.headers: Dict[str, str] = {}
         self._body = body
-        self.content = json.dumps(body).encode()
+        self.content = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.text = self.content.decode()
 
     def json(self) -> Any:
+        if isinstance(self._body, bytes):  # parsed as requests would
+            return json.loads(self._body)
         return self._body
 
 
@@ -240,7 +242,8 @@ class FakeSource:
             raw_ext="json",
             records=records[:limit],
             total_available=len(records),
-            request={"id": source_id, "direction": direction},
+            # "page" as OpenAlex sends it without a key (page numbers).
+            request={"id": source_id, "direction": direction, "page": 1},
         )
 
 
@@ -368,6 +371,15 @@ def test_protocol_seeds_are_looked_up_and_added(tmp_path: Path) -> None:
     assert found["W6"]["snowball"][0]["from_record_id"] == "doi:10.1000/seed"
     run = json.loads((result.run_dir / "run.json").read_text())
     assert run["counts"]["seeds"] == 3 and run["counts"]["seeds_not_found"] == 1
+    lookups = {s["record_id"]: s["lookups"] for s in run["starts"]}
+    assert lookups[corpus[0]["record_id"]] == {}  # has an OpenAlex id: no lookup
+    assert [p["file"] for p in lookups["doi:10.1000/seed"]["openalex"]] == [
+        "openalex/snowball/page_0002.json"  # after W1's expansion
+    ]
+    assert len(lookups[None]["openalex"]) == 1  # not found, but asked
+    first = run["expansions"][0]["pages"][0]
+    assert first["file"] == "openalex/snowball/page_0001.json"
+    assert first["request"] == {"id": "W1", "direction": BACKWARD, "page": 1}
 
 
 def test_depth_two_expands_new_records_only_with_known_ids(tmp_path: Path) -> None:
@@ -770,3 +782,73 @@ def test_a_title_fallback_never_accepts_another_doi() -> None:
     )
     work = Work(doi="10.1000/x", title="Routing calls, a survey")
     assert OpenAlexCitations(http).lookup(work, CONTEXT).record is None
+
+
+def test_an_unreadable_page_is_kept_and_the_run_goes_on(tmp_path: Path) -> None:
+    """A body that cannot be read is saved as .failed (redacted) and listed."""
+    http, _ = client(
+        ({"offset": 0, "next": 1, "data": [{"citedPaper": s2_paper(7)}]}, 200),
+        (b"<html>bad gateway, x-api-key: s3cr3t-key</html>", 200),
+    )
+    corpus = [corpus_record(1, "include", source_ids={"semantic_scholar": "p1"})]
+    out = tmp_path / "out"
+    write_corpus(out, corpus)
+    path = write_protocol(tmp_path)
+    result = run_snowball(
+        load_protocol(path),
+        path,
+        out,
+        corpus,
+        Settings(sources=["semantic_scholar"], directions=[BACKWARD]),
+        lambda name: SemanticScholarCitations(http),
+        env={"SEMANTIC_SCHOLAR_API_KEY": "s3cr3t-key"},
+        now=NOW,
+    )
+    [expansion] = result.expansions
+    assert expansion.status == "error" and "JSONDecodeError" in (expansion.error or "")
+    assert [p["file"] for p in expansion.pages] == [
+        "semantic_scholar/snowball/page_0001.json",
+        "semantic_scholar/snowball/page_0002.failed.json",
+    ]
+    assert expansion.pages[1]["request"]["offset"] == 1
+    failed = result.run_dir / expansion.pages[1]["file"]
+    assert failed.read_bytes() == b"<html>bad gateway, x-api-key: ***</html>"
+    assert set(written(result, "semantic_scholar")) == {"p7"}
+    assert "s3cr3t-key" not in (result.run_dir / "run.json").read_text()
+
+
+def test_an_unreadable_lookup_is_kept_with_its_seed(tmp_path: Path) -> None:
+    """A seed whose lookup could not be read lists the saved page and request."""
+    http, _ = client((b"<html>bad gateway</html>", 200))
+    out = tmp_path / "out"
+    write_corpus(out, [])
+    path = write_protocol(tmp_path, seeds=["10.1000/seed"])
+    result = run_snowball(
+        load_protocol(path),
+        path,
+        out,
+        [],
+        Settings(sources=["semantic_scholar"], directions=[BACKWARD]),
+        lambda name: SemanticScholarCitations(http),
+        env={},
+        now=NOW,
+    )
+    run = json.loads((result.run_dir / "run.json").read_text())
+    [seed] = run["starts"]
+    assert "JSONDecodeError" in seed["unresolved"]["semantic_scholar"]
+    [failed] = seed["lookups"]["semantic_scholar"]
+    assert failed["file"] == "semantic_scholar/snowball/page_0001.failed.json"
+    assert failed["request"]["url"].endswith("/paper/DOI:10.1000/seed")
+    assert (result.run_dir / failed["file"]).read_bytes() == b"<html>bad gateway</html>"
+
+
+def test_semantic_scholar_error_bodies_are_not_empty_answers() -> None:
+    """A JSON body without the paper or list is an error carrying the body."""
+    for call in (
+        lambda s: s.lookup(Work(doi="10.1/x"), CONTEXT),
+        lambda s: list(s.neighbours("p0", BACKWARD, 10, CONTEXT)),
+    ):
+        http, _ = client(({"message": "Internal error"}, 200))
+        with pytest.raises(SearchError, match="without") as raised:
+            call(SemanticScholarCitations(http))
+        assert raised.value.raw == b'{"message": "Internal error"}'

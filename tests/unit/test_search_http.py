@@ -5,7 +5,13 @@ from typing import Any, Dict, List, Optional
 import pytest
 import requests
 
-from papervisor.search.http import USER_AGENT, PoliteClient, SearchError
+from papervisor.search.http import (
+    USER_AGENT,
+    PoliteClient,
+    SearchError,
+    env_secrets,
+    redact_bytes,
+)
 
 
 class FakeResponse:
@@ -230,3 +236,15 @@ def test_invalid_request_errors_hide_their_text() -> None:
         client.get("https://x", headers={"x-api-key": "KEY\nX"})
     assert "KEY" not in str(info.value) and "InvalidHeader" in str(info.value)
     assert info.value.__cause__ is None and len(session.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "encoding", ["utf-8", "utf-16", "utf-16-be", "utf-32", "latin-1"]
+)
+def test_failed_bodies_are_redacted_in_any_encoding(encoding: str) -> None:
+    """A key or address in a body that could not be read is hidden however
+    the body is encoded, and URL-encoded forms too."""
+    env = {"OPENALEX_API_KEY": "KEY123", "PAPERVISOR_CONTACT_EMAIL": "me@x.org"}
+    body = "{bad ?api_key=KEY123&mailto=me%40x.org from me@x.org".encode(encoding)
+    redacted = redact_bytes(body, env_secrets(env)).decode(encoding)
+    assert redacted == "{bad ?api_key=***&mailto=*** from ***"

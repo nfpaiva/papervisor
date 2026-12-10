@@ -86,7 +86,7 @@ Terms in a block are OR-ed and the blocks of a query are AND-ed, written in each
 papervisor search --protocol path/to/protocol.yaml --out ~/reviews/my_review
 ```
 
-Each run goes to a new `runs/{timestamp}/` folder under `--out`: the raw responses of every page (`{source}/{query}/page_NNN.json` or `.xml`), the mapped `records.jsonl` per query, and `run.json` with the protocol, the exact queries and parameters sent, counts and any errors. A failing source is recorded and the run carries on; the command then exits with status 1. Keep `--out` outside the repository.
+Each run goes to a new `runs/{timestamp}/` folder under `--out`: the raw responses of every page (`{source}/{query}/page_NNN.json` or `.xml`), the mapped `records.jsonl` per query, and `run.json` with the protocol, the exact queries and parameters sent, counts and any errors. A failing source is recorded and the run carries on; the command then exits with status 1. A response that arrived but could not be read (malformed JSON or XML, arXiv's error entry) is kept as `page_NNN.failed.json` or `.xml`, with API keys and contact details replaced by `***`, and its request is listed in `run.json`. Keep `--out` outside the repository.
 
 | Source | Access | Notes |
 |---|---|---|
@@ -184,7 +184,7 @@ Seeds are the corpus records whose `screen_decision` is `include` (at any stage)
 
 The usual cycle is depth 1, then screen, then snowball again: each run expands the records included since. Records already in the corpus are never expanded through `--depth`; they are seeds already, or were screened.
 
-Each run is a `runs/{timestamp}/` folder like a search run: the raw responses, `{source}/snowball/records.jsonl`, and `run.json` (`kind: snowball`), which lists every seed, each expansion's count, and any error. Found records have no `found_by`. Instead, their `snowball` field holds one `{from_record_id, direction, source}` entry per seed that led to them (`seed` for a protocol seed itself). PRISMA counts them as "added by snowballing" unless a search found them too.
+Each run is a `runs/{timestamp}/` folder like a search run: the raw responses, `{source}/snowball/records.jsonl`, and `run.json` (`kind: snowball`), which lists every seed with the pages of its lookups, each expansion's count and pages, and any error. As in a search run, a response that could not be read is kept as `page_NNNN.failed.json`. Found records have no `found_by`. Instead, their `snowball` field holds one `{from_record_id, direction, source}` entry per seed that led to them (`seed` for a protocol seed itself). PRISMA counts them as "added by snowballing" unless a search found them too.
 
 - **Lookups:** a seed without the source's id is found by DOI, then arXiv id (Semantic Scholar), then exact title.
 - **Withheld lists:** Semantic Scholar has no reference lists for some publishers. Such an expansion is noted in the summary and in `run.json`; OpenAlex usually has the list.
