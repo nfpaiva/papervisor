@@ -1,10 +1,12 @@
 """HTTP access for connectors: spacing between requests, retries, backoff."""
 
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import timezone
 from email.utils import parsedate_to_datetime
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Dict, Iterator, Mapping, Optional
+from urllib.parse import quote, quote_plus
 
 import requests
 
@@ -14,10 +16,58 @@ USER_AGENT = f"papervisor/{__version__}"
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 SECRET_PARAMS = frozenset({"api_key", "mailto"})
 SECRET_HEADERS = frozenset({"x-api-key", "authorization"})
+SECRET_ENV = (
+    "OPENALEX_API_KEY",
+    "SEMANTIC_SCHOLAR_API_KEY",
+    "PAPERVISOR_CONTACT_EMAIL",
+)
 
 
 class SearchError(RuntimeError):
-    """A source could not be queried; the message says why."""
+    """A source could not be queried; the message says why.
+
+    When a response arrived but could not be used (malformed JSON or XML,
+    an unexpected shape, arXiv's error entry), ``raw``, ``raw_ext`` and
+    ``request`` hold it, so the run can keep it as evidence. ``request``
+    follows ``Page.request``: no API keys or contact details.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        raw: Optional[bytes] = None,
+        raw_ext: str = "",
+        request: Optional[Mapping[str, Any]] = None,
+    ) -> None:
+        """Keep the message and, when there is one, the unusable response."""
+        super().__init__(message)
+        self.raw = raw
+        self.raw_ext = raw_ext
+        self.request: Dict[str, Any] = dict(request or {})
+
+
+@contextmanager
+def reading(raw: bytes, raw_ext: str, request: Mapping[str, Any]) -> Iterator[None]:
+    """Attach a received response to any failure to read it.
+
+    A SearchError raised inside gets the response; malformed JSON or a body
+    of an unexpected shape (a list where an object belongs, a missing key)
+    becomes a SearchError carrying it, so one bad page fails its query
+    instead of the whole run.
+    """
+    try:
+        yield
+    except SearchError as exc:
+        if exc.raw is None:
+            exc.raw, exc.raw_ext, exc.request = raw, raw_ext, dict(request)
+        raise
+    except (ValueError, TypeError, AttributeError, LookupError) as exc:
+        raise SearchError(
+            f"response could not be read ({type(exc).__name__}: {exc})",
+            raw=raw,
+            raw_ext=raw_ext,
+            request=request,
+        ) from exc
 
 
 @dataclass
@@ -154,6 +204,31 @@ def redact(text: str, secrets: "frozenset[str]") -> str:
     for secret in secrets:
         text = text.replace(secret, "***")
     return text
+
+
+def env_secrets(env: Mapping[str, str]) -> "frozenset[str]":
+    """Return the configured API keys and contact details, as sent in URLs too."""
+    values = {str(env.get(name, "")).strip() for name in SECRET_ENV} - {""}
+    encoded = {f(v, safe="") for v in values for f in (quote, quote_plus)}
+    return frozenset(values | encoded)
+
+
+def redact_bytes(content: bytes, secrets: "frozenset[str]") -> bytes:
+    """Replace every secret value in a raw body with ``***``."""
+    for secret in secrets:
+        content = content.replace(secret.encode("utf-8"), b"***")
+    return content
+
+
+def redact_request(
+    request: Mapping[str, Any], secrets: "frozenset[str]"
+) -> Dict[str, Any]:
+    """Return a request description with secret values (and keys) replaced."""
+    return {
+        key: redact(value, secrets) if isinstance(value, str) else value
+        for key, value in request.items()
+        if key not in SECRET_PARAMS
+    }
 
 
 def _retry_after(headers: Optional[Mapping[str, str]], now: float) -> Optional[float]:

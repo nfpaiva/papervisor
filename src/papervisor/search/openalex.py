@@ -11,7 +11,7 @@ from typing import Any, Dict, Iterator, List, Optional
 
 from ..protocol.queries import SourceQuery
 from .base import Page, SearchContext
-from .http import PoliteClient
+from .http import PoliteClient, reading
 from .records import Record, clean_text, to_int
 
 API_URL = "https://api.openalex.org/works"
@@ -40,16 +40,19 @@ class OpenAlexConnector:
         page_number = 1
         while returned < query.max_results:
             response = self._fetch(params, api_key)
-            data: Dict[str, Any] = response.json()
-            records = [work_to_record(work) for work in data.get("results", [])]
+            request = _public(params)
+            with reading(response.content, "json", request):
+                data: Dict[str, Any] = response.json()
+                records = [work_to_record(work) for work in data.get("results", [])]
+                meta = data.get("meta", {})
+                total = to_int(meta.get("count"))
             returned += len(records)
-            meta = data.get("meta", {})
             yield Page(
                 raw=response.content,
                 raw_ext="json",
                 records=records,
-                total_available=to_int(meta.get("count")),
-                request=_public(params),
+                total_available=total,
+                request=request,
             )
             page_number += 1
             if not records or not _advance(params, meta, page_number, api_key):

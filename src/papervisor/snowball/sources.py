@@ -20,7 +20,7 @@ from ..identifiers import normalize_title
 from ..protocol.model import OPENALEX, SEMANTIC_SCHOLAR
 from ..protocol.queries import SourceQuery
 from ..search.base import Page, SearchContext
-from ..search.http import PoliteClient
+from ..search.http import PoliteClient, reading
 from ..search.openalex import OpenAlexConnector
 from ..search.records import Record
 from ..search.semantic_scholar import FIELDS, auth_headers, paper_to_record
@@ -185,20 +185,23 @@ class SemanticScholarCitations:
             response = self.client.get(
                 url, params=params, headers=auth_headers(context)
             )
-            data: Dict[str, Any] = response.json()
-            entries = data.get("data") or []
+            with reading(response.content, "json", params):
+                data: Dict[str, Any] = response.json()
+                entries = data.get("data") or []
+                papers = [entry.get(key) or {} for entry in entries]
+                records = [paper_to_record(p) for p in papers if p.get("paperId")]
+                after = None if data.get("next") is None else int(data["next"])
             read += len(entries)
-            papers = (entry.get(key) or {} for entry in entries)
             yield Page(
                 raw=response.content,
                 raw_ext="json",
-                records=[paper_to_record(p) for p in papers if p.get("paperId")],
+                records=records,
                 request=params,
                 note=S2_WITHHELD if data.get("data") is None else None,
             )
-            if not entries or data.get("next") is None:
+            if not entries or after is None:
                 return
-            offset = int(data["next"])
+            offset = after
 
     def _get(self, url: str, params: Dict[str, Any], context: SearchContext) -> Page:
         """One lookup request; a 404 (nothing found) is a page without records."""
@@ -206,16 +209,18 @@ class SemanticScholarCitations:
         response = self.client.get(
             url, params=params, headers=auth_headers(context), not_found_ok=True
         )
+        request = {"url": url, **params}
         records: List[Record] = []
         if response.status_code != 404:
-            data: Dict[str, Any] = response.json()
-            papers = data.get("data") if "data" in data else [data]
-            records = [paper_to_record(p) for p in papers or [] if p.get("paperId")]
+            with reading(response.content, "json", request):
+                data: Dict[str, Any] = response.json()
+                papers = data.get("data") if "data" in data else [data]
+                records = [paper_to_record(p) for p in papers or [] if p.get("paperId")]
         return Page(
             raw=response.content,
             raw_ext="json",
             records=records,
-            request={"url": url, **params},
+            request=request,
         )
 
 

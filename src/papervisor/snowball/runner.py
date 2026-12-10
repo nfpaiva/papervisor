@@ -13,6 +13,8 @@ The run is written like a search run, so ``papervisor dedupe`` merges it::
     runs/{run_id}/run.json                          kind "snowball": seeds,
                                                     expansions, counts
     runs/{run_id}/{source}/snowball/page_0001.json  raw responses, as received
+    runs/{run_id}/{source}/snowball/page_0002.failed.json  one that could not be
+                                                    read (secrets redacted)
     runs/{run_id}/{source}/snowball/records.jsonl   the records found
 
 Records found carry no ``found_by``, and one ``snowball`` entry
@@ -39,7 +41,13 @@ from .. import __version__
 from ..protocol.model import Protocol
 from ..protocol.queries import run_metadata
 from ..search.base import Page, SearchContext
-from ..search.http import SearchError
+from ..search.http import (
+    SearchError,
+    env_secrets,
+    redact,
+    redact_bytes,
+    redact_request,
+)
 from ..search.records import Record
 from ..search.runner import new_run_dir
 from .identity import Known, same_as_all
@@ -307,7 +315,7 @@ class _Snowball:
         try:
             lookup = source.lookup(start.work, self.context)
         except (SearchError, ValueError, OSError) as exc:
-            start.unresolved[name] = f"{type(exc).__name__}: {exc}"
+            start.unresolved[name] = self._failure(name, exc)[0]
             return None
         for page in lookup.pages:
             self._save(name, page)
@@ -355,7 +363,9 @@ class _Snowball:
                     break
         except (SearchError, ValueError, OSError) as exc:
             expansion.status = STATUS_ERROR
-            expansion.error = f"{type(exc).__name__}: {exc}"
+            expansion.error, failed = self._failure(name, exc)
+            if failed is not None:
+                expansion.pages.append(failed)
         for record in records[: self.settings.max_per_record]:
             if record.to_dict() not in own:  # not the seed itself
                 self._add(name, record, edge)
@@ -368,14 +378,34 @@ class _Snowball:
         full = {**edge, "source": name}
         entry.edges.setdefault(json.dumps(full, sort_keys=True), full)
 
-    def _save(self, name: str, page: Page) -> Dict[str, Any]:
+    def _save(self, name: str, page: Page, suffix: str = "") -> Dict[str, Any]:
         """Write a raw response; return its run.json entry."""
         self.page_count[name] += 1
         folder = self.run_dir / name / QUERY_ID
         folder.mkdir(parents=True, exist_ok=True)
-        filename = f"page_{self.page_count[name]:04d}.{page.raw_ext}"
+        filename = f"page_{self.page_count[name]:04d}{suffix}.{page.raw_ext}"
         (folder / filename).write_bytes(page.raw)
         return {"page": f"{name}/{QUERY_ID}/{filename}", **page.request}
+
+    def _failure(
+        self, name: str, exc: Exception
+    ) -> Tuple[str, Optional[Dict[str, Any]]]:
+        """Return the error message and, if a response came, its saved entry.
+
+        A response that arrived but could not be read is kept as
+        ``page_NNNN.failed.{ext}``, with secrets redacted.
+        """
+        secrets = env_secrets(self.context.env)
+        message = redact(f"{type(exc).__name__}: {exc}", secrets)
+        if not isinstance(exc, SearchError) or exc.raw is None:
+            return message, None
+        page = Page(
+            raw=redact_bytes(exc.raw, secrets),
+            raw_ext=exc.raw_ext,
+            records=[],
+            request=redact_request(exc.request, secrets),
+        )
+        return message, self._save(name, page, suffix=".failed")
 
     def _frontier(self, level: int) -> List[Start]:
         """The records found so far that are neither in the corpus nor expanded."""

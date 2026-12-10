@@ -15,7 +15,7 @@ from defusedxml import ElementTree
 
 from ..protocol.queries import SourceQuery
 from .base import Page, SearchContext
-from .http import PoliteClient, SearchError
+from .http import PoliteClient, SearchError, reading
 from .records import Record, clean_text, to_int
 
 API_URL = "https://export.arxiv.org/api/query"
@@ -46,13 +46,15 @@ class ArxivConnector:
                 "max_results": min(PAGE_SIZE, query.max_results - start),
             }
             response = self.client.get(API_URL, params=params)
-            records, total = parse_feed(response.content)
+            request = dict(params)
+            with reading(response.content, "xml", request):
+                records, total = parse_feed(response.content)
             yield Page(
                 raw=response.content,
                 raw_ext="xml",
                 records=records,
                 total_available=total,
-                request=dict(params),
+                request=request,
             )
             start += len(records)
             if not records or (total is not None and start >= total):

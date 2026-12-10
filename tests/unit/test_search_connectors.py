@@ -5,8 +5,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import pytest
+import yaml
 
-from papervisor.protocol import parse_protocol
+from papervisor.protocol import load_protocol, parse_protocol
 from papervisor.protocol.queries import SourceQuery, build_source_queries
 from papervisor.search import (
     ArxivConnector,
@@ -19,6 +20,7 @@ from papervisor.search import (
     SemanticScholarConnector,
 )
 from papervisor.search.openalex import abstract_from_index
+from papervisor.search.runner import run_search
 from papervisor.search.semantic_scholar import paper_to_record
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "search"
@@ -42,6 +44,8 @@ class FakeResponse:
         self.text = self.content.decode("utf-8")
 
     def json(self) -> Any:
+        if isinstance(self._body, bytes):  # parsed as requests would
+            return json.loads(self._body)
         return self._body
 
 
@@ -351,3 +355,71 @@ def test_semantic_scholar_arxiv_doi_is_still_a_preprint() -> None:
         "externalIds": {"ArXiv": "2101.1", "DOI": "10.48550/arXiv.2101.1"},
     }
     assert paper_to_record(paper).is_preprint
+
+
+# --- responses that arrive but cannot be read (#39) ---------------------------
+
+SECRETS = {"OPENALEX_API_KEY": "s3cr3t-key", "PAPERVISOR_CONTACT_EMAIL": "me@x.org"}
+PROXY_PAGE = b"<html>bad gateway for ?api_key=s3cr3t-key&mailto=me%40x.org</html>"
+
+
+@pytest.mark.parametrize(
+    "connector, source, body, ext, match",
+    [
+        (OpenAlexConnector, "openalex", PROXY_PAGE, "json", "JSONDecodeError"),
+        (OpenAlexConnector, "openalex", [1, 2], "json", "could not be read"),
+        (SemanticScholarConnector, "semantic_scholar", b"{", "json", "could not"),
+        (ArxivConnector, "arxiv", b"<feed><entry>", "xml", "malformed XML"),
+        (ArxivConnector, "arxiv", ARXIV_ERROR_FEED, "xml", "incorrect id format"),
+    ],
+)
+def test_an_unreadable_response_travels_with_its_error(
+    connector: Any, source: str, body: Any, ext: str, match: str
+) -> None:
+    """The error carries the body as received and the request, without secrets."""
+    client, _ = client_for([body])
+    with pytest.raises(SearchError, match=match) as raised:
+        list(connector(client).search(source_query(source), context(SECRETS)))
+    error = raised.value
+    assert error.raw == FakeResponse(body).content and error.raw_ext == ext
+    assert error.request and "api_key" not in error.request
+    assert "mailto" not in error.request
+    assert "s3cr3t-key" not in json.dumps(error.request)
+
+
+def test_a_run_keeps_the_unreadable_page_and_its_request(tmp_path: Path) -> None:
+    """The body is saved as page_NNN.failed (redacted) and listed in run.json."""
+    first = openalex_pages()[0]
+    first["meta"]["next_cursor"] = "NEXT"
+    client, _ = client_for([first, PROXY_PAGE])
+    protocol_path = tmp_path / "protocol.yaml"
+    protocol = {
+        "id": "demo",
+        "version": "1",
+        "sources": ["openalex"],
+        "max_results_per_query": 6,
+        "blocks": {"a": ["call center"]},
+        "queries": {"q1": {"blocks": ["a"]}},
+    }
+    protocol_path.write_text(yaml.safe_dump(protocol), encoding="utf-8")
+    result = run_search(
+        load_protocol(protocol_path),
+        protocol_path,
+        tmp_path / "out",
+        lambda source: OpenAlexConnector(client),
+        env=SECRETS,
+    )
+    query_dir = result.run_dir / "openalex" / "q1"
+    assert sorted(p.name for p in query_dir.iterdir()) == [
+        "page_001.json",
+        "page_002.failed.json",
+        "records.jsonl",
+    ]
+    saved = (query_dir / "page_002.failed.json").read_bytes()
+    assert saved == b"<html>bad gateway for ?api_key=***&mailto=***</html>"
+    run_json = (result.run_dir / "run.json").read_text(encoding="utf-8")
+    outcome = json.loads(run_json)["queries"][0]
+    assert outcome["status"] == "error" and "JSONDecodeError" in outcome["error"]
+    assert outcome["pages"] == 1 and outcome["records"] == 3
+    assert [r["cursor"] for r in outcome["requests"]] == ["*", "NEXT"]
+    assert "s3cr3t-key" not in run_json and "me@x.org" not in run_json

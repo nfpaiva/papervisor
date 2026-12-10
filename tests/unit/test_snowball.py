@@ -39,10 +39,12 @@ class FakeResponse:
         self.status_code = status
         self.headers: Dict[str, str] = {}
         self._body = body
-        self.content = json.dumps(body).encode()
+        self.content = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.text = self.content.decode()
 
     def json(self) -> Any:
+        if isinstance(self._body, bytes):  # parsed as requests would
+            return json.loads(self._body)
         return self._body
 
 
@@ -770,3 +772,36 @@ def test_a_title_fallback_never_accepts_another_doi() -> None:
     )
     work = Work(doi="10.1000/x", title="Routing calls, a survey")
     assert OpenAlexCitations(http).lookup(work, CONTEXT).record is None
+
+
+def test_an_unreadable_page_is_kept_and_the_run_goes_on(tmp_path: Path) -> None:
+    """A body that cannot be read is saved as .failed (redacted) and listed."""
+    http, _ = client(
+        ({"offset": 0, "next": 1, "data": [{"citedPaper": s2_paper(7)}]}, 200),
+        (b"<html>bad gateway, x-api-key: s3cr3t-key</html>", 200),
+    )
+    corpus = [corpus_record(1, "include", source_ids={"semantic_scholar": "p1"})]
+    out = tmp_path / "out"
+    write_corpus(out, corpus)
+    path = write_protocol(tmp_path)
+    result = run_snowball(
+        load_protocol(path),
+        path,
+        out,
+        corpus,
+        Settings(sources=["semantic_scholar"], directions=[BACKWARD]),
+        lambda name: SemanticScholarCitations(http),
+        env={"SEMANTIC_SCHOLAR_API_KEY": "s3cr3t-key"},
+        now=NOW,
+    )
+    [expansion] = result.expansions
+    assert expansion.status == "error" and "JSONDecodeError" in (expansion.error or "")
+    assert [p["page"] for p in expansion.pages] == [
+        "semantic_scholar/snowball/page_0001.json",
+        "semantic_scholar/snowball/page_0002.failed.json",
+    ]
+    assert expansion.pages[1]["offset"] == 1
+    failed = result.run_dir / expansion.pages[1]["page"]
+    assert failed.read_bytes() == b"<html>bad gateway, x-api-key: ***</html>"
+    assert set(written(result, "semantic_scholar")) == {"p7"}
+    assert "s3cr3t-key" not in (result.run_dir / "run.json").read_text()
