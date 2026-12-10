@@ -11,7 +11,7 @@ from typing import Any, Dict, Iterator, List, Optional
 
 from ..protocol.queries import SourceQuery
 from .base import Page, SearchContext
-from .http import PoliteClient, reading
+from .http import PoliteClient, reading, required
 from .records import Record, clean_text, to_int
 
 API_URL = "https://api.openalex.org/works"
@@ -43,7 +43,8 @@ class OpenAlexConnector:
             request = _public(params)
             with reading(response.content, "json", request):
                 data: Dict[str, Any] = response.json()
-                records = [work_to_record(work) for work in data.get("results", [])]
+                works = required(data, "results", "OpenAlex")
+                records = [work_to_record(work) for work in works]
                 meta = data.get("meta", {})
                 total = to_int(meta.get("count"))
             returned += len(records)

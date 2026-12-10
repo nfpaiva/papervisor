@@ -367,8 +367,17 @@ PROXY_PAGE = b"<html>bad gateway for ?api_key=s3cr3t-key&mailto=me%40x.org</html
     "connector, source, body, ext, match",
     [
         (OpenAlexConnector, "openalex", PROXY_PAGE, "json", "JSONDecodeError"),
-        (OpenAlexConnector, "openalex", [1, 2], "json", "could not be read"),
+        (OpenAlexConnector, "openalex", [1, 2], "json", "without 'results'"),
+        (OpenAlexConnector, "openalex", {"results": 5}, "json", "could not be read"),
         (SemanticScholarConnector, "semantic_scholar", b"{", "json", "could not"),
+        (OpenAlexConnector, "openalex", {"error": "s3cr3t-key"}, "json", "'results'"),
+        (
+            SemanticScholarConnector,
+            "semantic_scholar",
+            {"message": "x"},
+            "json",
+            "'data'",
+        ),
         (ArxivConnector, "arxiv", b"<feed><entry>", "xml", "malformed XML"),
         (ArxivConnector, "arxiv", ARXIV_ERROR_FEED, "xml", "incorrect id format"),
     ],

@@ -20,7 +20,7 @@ from ..identifiers import normalize_title
 from ..protocol.model import OPENALEX, SEMANTIC_SCHOLAR
 from ..protocol.queries import SourceQuery
 from ..search.base import Page, SearchContext
-from ..search.http import PoliteClient, reading
+from ..search.http import PoliteClient, reading, required
 from ..search.openalex import OpenAlexConnector
 from ..search.records import Record
 from ..search.semantic_scholar import FIELDS, auth_headers, paper_to_record
@@ -187,7 +187,8 @@ class SemanticScholarCitations:
             )
             with reading(response.content, "json", params):
                 data: Dict[str, Any] = response.json()
-                entries = data.get("data") or []
+                # Present but null when the publisher withholds the list.
+                entries = required(data, "data", "Semantic Scholar") or []
                 papers = [entry.get(key) or {} for entry in entries]
                 records = [paper_to_record(p) for p in papers if p.get("paperId")]
                 after = None if data.get("next") is None else int(data["next"])
@@ -214,7 +215,13 @@ class SemanticScholarCitations:
         if response.status_code != 404:
             with reading(response.content, "json", request):
                 data: Dict[str, Any] = response.json()
-                papers = data.get("data") if "data" in data else [data]
+                # /search/match answers a list; /paper/{id}, the paper itself.
+                if isinstance(data, dict) and "data" in data:
+                    papers = data["data"]
+                else:
+                    papers = (
+                        [data] if required(data, "paperId", "Semantic Scholar") else []
+                    )
                 records = [paper_to_record(p) for p in papers or [] if p.get("paperId")]
         return Page(
             raw=response.content,

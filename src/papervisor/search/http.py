@@ -209,6 +209,18 @@ def redact(text: str, secrets: "frozenset[str]") -> str:
     return text
 
 
+def required(data: Any, key: str, source: str) -> Any:
+    """Return ``data[key]``, or raise SearchError if the body lacks it.
+
+    Real answers always have their result list, empty or not; a JSON body
+    without it is an error message (a proxy's or the source's), not a
+    search that found nothing.
+    """
+    if not isinstance(data, Mapping) or key not in data:
+        raise SearchError(f"{source} sent a response without {key!r}")
+    return data[key]
+
+
 def env_secrets(env: Mapping[str, str]) -> "frozenset[str]":
     """Return the configured API keys and contact details, as sent in URLs too."""
     values = {str(env.get(name, "")).strip() for name in SECRET_ENV} - {""}

@@ -840,3 +840,15 @@ def test_an_unreadable_lookup_is_kept_with_its_seed(tmp_path: Path) -> None:
     assert failed["file"] == "semantic_scholar/snowball/page_0001.failed.json"
     assert failed["request"]["url"].endswith("/paper/DOI:10.1000/seed")
     assert (result.run_dir / failed["file"]).read_bytes() == b"<html>bad gateway</html>"
+
+
+def test_semantic_scholar_error_bodies_are_not_empty_answers() -> None:
+    """A JSON body without the paper or list is an error carrying the body."""
+    for call in (
+        lambda s: s.lookup(Work(doi="10.1/x"), CONTEXT),
+        lambda s: list(s.neighbours("p0", BACKWARD, 10, CONTEXT)),
+    ):
+        http, _ = client(({"message": "Internal error"}, 200))
+        with pytest.raises(SearchError, match="without") as raised:
+            call(SemanticScholarCitations(http))
+        assert raised.value.raw == b'{"message": "Internal error"}'

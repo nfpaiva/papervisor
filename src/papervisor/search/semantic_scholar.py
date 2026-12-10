@@ -14,7 +14,7 @@ from typing import Any, Dict, Iterator, Optional
 
 from ..protocol.queries import SourceQuery
 from .base import Page, SearchContext
-from .http import PoliteClient, reading
+from .http import PoliteClient, reading, required
 from .records import Record, clean_text, to_int
 
 API_URL = "https://api.semanticscholar.org/graph/v1/paper/search/bulk"
@@ -44,7 +44,8 @@ class SemanticScholarConnector:
             request = dict(params)
             with reading(response.content, "json", request):
                 data: Dict[str, Any] = response.json()
-                records = [paper_to_record(p) for p in data.get("data") or []]
+                papers = required(data, "data", "Semantic Scholar") or []
+                records = [paper_to_record(p) for p in papers]
                 total = to_int(data.get("total"))
                 token = data.get("token")
             returned += len(records)
