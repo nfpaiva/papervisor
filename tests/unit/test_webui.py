@@ -340,3 +340,64 @@ def test_every_template_is_packaged() -> None:
             assert any(
                 fnmatch.fnmatch(template, pattern) for pattern in package_data[package]
             ), template
+
+
+def test_only_known_host_names_are_served(tmp_path: Path) -> None:
+    """Another host name (DNS rebinding) is refused, pages and posts alike."""
+    client, out = app_for(tmp_path, [record(1)])
+    for host in ("localhost:5000", "127.0.0.1:5000", "[::1]:5000", "LOCALHOST"):
+        assert client.get("/", headers={"Host": host}).status_code == 200, host
+    page = client.get("/records", headers={"Host": "evil.example:5000"})
+    assert page.status_code == 400 and "Unknown host" in page.get_data(True)
+    before = (out / "corpus.jsonl").read_text(encoding="utf-8")
+    form = {"csrf_token": token(client, "doi:10.1000/1"), "id": "doi:10.1000/1"}
+    form.update(stage="title_abstract", decision="exclude")
+    posted = client.post("/decide", data=form, headers={"Host": "evil.example"})
+    assert posted.status_code == 400
+    assert (out / "corpus.jsonl").read_text(encoding="utf-8") == before
+    store = ReviewStore(write_protocol(tmp_path), out)
+    lan = create_app(store, allowed_hosts=["review.lan", "0.0.0.0"]).test_client()
+    assert lan.get("/", headers={"Host": "review.lan:5000"}).status_code == 200
+    assert lan.get("/", headers={"Host": "other.lan"}).status_code == 400
+
+
+def test_the_overview_reads_the_corpus_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every number on the overview comes from the same snapshot."""
+    client, _ = app_for(tmp_path, [record(1), record(2, screen_decision="exclude")])
+    calls: List[int] = []
+    real = ReviewStore.snapshot
+
+    def counted(self: ReviewStore) -> Any:
+        calls.append(1)
+        return real(self)
+
+    monkeypatch.setattr(ReviewStore, "snapshot", counted)
+    assert client.get("/").status_code == 200
+    assert len(calls) == 1
+
+
+def test_cli_web_answers_its_own_host_and_allowed_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """--host and --allow-host names are served; others are not."""
+    out = tmp_path / "out"
+    write_corpus(out, [record(1)])
+    ran: Dict[str, Any] = {}
+    monkeypatch.setattr(
+        "flask.Flask.run", lambda self, **kwargs: ran.update(kwargs, app=self)
+    )
+    argv = ["papervisor", "web", "--protocol", str(write_protocol(tmp_path))]
+    argv += ["--out", str(out), "--host", "10.0.0.5", "--allow-host", "review.lan"]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit):
+        main()
+    client = ran["app"].test_client()
+    for host, status in (
+        ("10.0.0.5:5000", 200),
+        ("review.lan", 200),
+        ("localhost", 200),
+        ("evil.example", 400),
+    ):
+        assert client.get("/", headers={"Host": host}).status_code == status, host

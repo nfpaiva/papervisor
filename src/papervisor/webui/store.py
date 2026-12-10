@@ -108,9 +108,17 @@ class ReviewStore:
         """The record with this id, or with it among its ``aliases``."""
         return self.snapshot().find(record_id)
 
-    def prisma(self) -> Dict[str, Any]:
-        """PRISMA counts for the corpus as it is now."""
-        return compute_prisma(self.records())
+    def summary(self) -> Dict[str, Any]:
+        """Record count, count per list filter and PRISMA, from one read."""
+        records = self.snapshot().records
+        return {
+            "total": len(records),
+            "counts": {
+                show: sum(_shown(record, show) for record in records)
+                for show in FILTERS
+            },
+            "prisma": compute_prisma(records),
+        }
 
     def listed(self, show: str = "all", query: str = "") -> List[Dict[str, Any]]:
         """Records matching a list filter and a text search, in corpus order."""

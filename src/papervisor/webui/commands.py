@@ -35,6 +35,14 @@ def register_web_parser(subparsers: Any) -> None:
     parser.add_argument(
         "--port", type=int, default=DEFAULT_PORT, help="Port (default: %(default)s)"
     )
+    parser.add_argument(
+        "--allow-host",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="Also answer requests for this host name (repeatable); "
+        "this computer's names and --host are always allowed",
+    )
 
 
 def run_web_command(args: argparse.Namespace) -> int:
@@ -43,7 +51,12 @@ def run_web_command(args: argparse.Namespace) -> int:
 
     out_dir = Path(args.out)
     try:
-        app = make_app(Path(args.protocol), out_dir, args.reviewer)
+        app = make_app(
+            Path(args.protocol),
+            out_dir,
+            args.reviewer,
+            [args.host, *args.allow_host],
+        )
     except (ValueError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

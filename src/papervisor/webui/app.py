@@ -10,14 +10,16 @@ current one):
   decide at title/abstract or (once its full text is there) full text.
 
 Decisions are posted to ``/decide`` with a per-session token, so another
-web page cannot post one through the browser.
+web page cannot post one through the browser. Requests naming any host but
+this computer (or one allowed with ``--allow-host``) are refused, so a page
+whose domain is pointed at 127.0.0.1 (DNS rebinding) cannot read the corpus.
 """
 
 import math
 import os
 import secrets
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterable, Optional
 
 from flask import (
     Flask,
@@ -56,16 +58,30 @@ FILTER_LABELS = {
     "exclude": "Excluded",
     "borderline": "Borderline",
 }
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+# Listening addresses, not names: never accepted as a Host header.
+ANY_ADDRESS = frozenset({"", "0.0.0.0", "::"})  # nosec B104
 TOKEN = "csrf_token"  # nosec B105 - the form field's name, not a secret
 
 
-def create_app(store: ReviewStore) -> Flask:
-    """Build the Flask app serving ``store``'s review."""
+def create_app(store: ReviewStore, allowed_hosts: Iterable[str] = ()) -> Flask:
+    """Build the Flask app serving ``store``'s review.
+
+    Only requests for this computer's names, or for ``allowed_hosts``, are
+    served.
+    """
+    hosts = LOCAL_HOSTS | {_hostname(h) for h in allowed_hosts} - ANY_ADDRESS
     app = Flask(__name__)
     app.config["SECRET_KEY"] = os.environ.get(
         "PAPERVISOR_SECRET_KEY"
     ) or secrets.token_hex(32)
     app.config["STORE"] = store
+
+    @app.before_request
+    def known_host() -> None:
+        """Refuse a request for a host name this server does not answer to."""
+        if _hostname(request.host) not in hosts:
+            abort(400, "Unknown host: open the review at http://127.0.0.1.")
 
     @app.context_processor
     def common() -> Dict[str, Any]:
@@ -87,14 +103,12 @@ def create_app(store: ReviewStore) -> Flask:
                 out_dir=store.out_dir,
                 protocol_path=store.protocol_path,
             )
-        records = store.records()
-        prisma = store.prisma()
-        counts = {show: len(store.listed(show)) for show in FILTERS}
+        summary = store.summary()  # every number from the same read
         return render_template(
             "webui/overview.html",
-            total=len(records),
-            counts=counts,
-            prisma_text=render_prisma(prisma),
+            total=summary["total"],
+            counts=summary["counts"],
+            prisma_text=render_prisma(summary["prisma"]),
             out_dir=store.out_dir,
             reviewer=store.reviewer,
         )
@@ -212,8 +226,21 @@ def _int(value: Optional[str], default: int) -> int:
         return default
 
 
+def _hostname(host: str) -> str:
+    """The name in a Host header or address: no port, no IPv6 brackets."""
+    host = host.strip().lower()
+    if host.startswith("["):
+        return host[1:].split("]", 1)[0]
+    if host.count(":") == 1:  # name:port (a bare IPv6 address has more)
+        return host.split(":", 1)[0]
+    return host
+
+
 def make_app(
-    protocol_path: Path, out_dir: Path, reviewer: Optional[str] = None
+    protocol_path: Path,
+    out_dir: Path,
+    reviewer: Optional[str] = None,
+    allowed_hosts: Iterable[str] = (),
 ) -> Flask:
     """Build the app for the review of ``protocol_path`` in ``out_dir``."""
-    return create_app(ReviewStore(protocol_path, out_dir, reviewer))
+    return create_app(ReviewStore(protocol_path, out_dir, reviewer), allowed_hosts)

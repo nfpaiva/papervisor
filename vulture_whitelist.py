@@ -362,3 +362,4 @@ _.completed  # noqa: F821  (attribute access marks the field as used)
 # Flask calls these through @app.context_processor and @app.route.
 _.common  # noqa: F821
 _.overview  # noqa: F821
+_.known_host  # noqa: F821
