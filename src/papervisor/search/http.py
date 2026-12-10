@@ -16,6 +16,9 @@ USER_AGENT = f"papervisor/{__version__}"
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 SECRET_PARAMS = frozenset({"api_key", "mailto"})
 SECRET_HEADERS = frozenset({"x-api-key", "authorization"})
+# A failed body may come in any of these; UTF-8 also covers ASCII and Latin-1
+# for the plain-ASCII keys and addresses sources use.
+BODY_ENCODINGS = ("utf-8", "utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be")
 SECRET_ENV = (
     "OPENALEX_API_KEY",
     "SEMANTIC_SCHOLAR_API_KEY",
@@ -214,9 +217,14 @@ def env_secrets(env: Mapping[str, str]) -> "frozenset[str]":
 
 
 def redact_bytes(content: bytes, secrets: "frozenset[str]") -> bytes:
-    """Replace every secret value in a raw body with ``***``."""
+    """Replace every secret value in a raw body with ``***``.
+
+    The body's encoding is unknown (it could not be read), so each secret is
+    looked for as UTF-8, UTF-16 and UTF-32, and replaced in the same encoding.
+    """
     for secret in secrets:
-        content = content.replace(secret.encode("utf-8"), b"***")
+        for encoding in BODY_ENCODINGS:
+            content = content.replace(secret.encode(encoding), "***".encode(encoding))
     return content
 
 

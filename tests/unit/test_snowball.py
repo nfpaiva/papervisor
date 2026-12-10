@@ -242,7 +242,8 @@ class FakeSource:
             raw_ext="json",
             records=records[:limit],
             total_available=len(records),
-            request={"id": source_id, "direction": direction},
+            # "page" as OpenAlex sends it without a key (page numbers).
+            request={"id": source_id, "direction": direction, "page": 1},
         )
 
 
@@ -372,10 +373,13 @@ def test_protocol_seeds_are_looked_up_and_added(tmp_path: Path) -> None:
     assert run["counts"]["seeds"] == 3 and run["counts"]["seeds_not_found"] == 1
     lookups = {s["record_id"]: s["lookups"] for s in run["starts"]}
     assert lookups[corpus[0]["record_id"]] == {}  # has an OpenAlex id: no lookup
-    assert [p["page"] for p in lookups["doi:10.1000/seed"]["openalex"]] == [
+    assert [p["file"] for p in lookups["doi:10.1000/seed"]["openalex"]] == [
         "openalex/snowball/page_0002.json"  # after W1's expansion
     ]
     assert len(lookups[None]["openalex"]) == 1  # not found, but asked
+    first = run["expansions"][0]["pages"][0]
+    assert first["file"] == "openalex/snowball/page_0001.json"
+    assert first["request"] == {"id": "W1", "direction": BACKWARD, "page": 1}
 
 
 def test_depth_two_expands_new_records_only_with_known_ids(tmp_path: Path) -> None:
@@ -802,12 +806,12 @@ def test_an_unreadable_page_is_kept_and_the_run_goes_on(tmp_path: Path) -> None:
     )
     [expansion] = result.expansions
     assert expansion.status == "error" and "JSONDecodeError" in (expansion.error or "")
-    assert [p["page"] for p in expansion.pages] == [
+    assert [p["file"] for p in expansion.pages] == [
         "semantic_scholar/snowball/page_0001.json",
         "semantic_scholar/snowball/page_0002.failed.json",
     ]
-    assert expansion.pages[1]["offset"] == 1
-    failed = result.run_dir / expansion.pages[1]["page"]
+    assert expansion.pages[1]["request"]["offset"] == 1
+    failed = result.run_dir / expansion.pages[1]["file"]
     assert failed.read_bytes() == b"<html>bad gateway, x-api-key: ***</html>"
     assert set(written(result, "semantic_scholar")) == {"p7"}
     assert "s3cr3t-key" not in (result.run_dir / "run.json").read_text()
@@ -833,6 +837,6 @@ def test_an_unreadable_lookup_is_kept_with_its_seed(tmp_path: Path) -> None:
     [seed] = run["starts"]
     assert "JSONDecodeError" in seed["unresolved"]["semantic_scholar"]
     [failed] = seed["lookups"]["semantic_scholar"]
-    assert failed["page"] == "semantic_scholar/snowball/page_0001.failed.json"
-    assert failed["url"].endswith("/paper/DOI:10.1000/seed")
-    assert (result.run_dir / failed["page"]).read_bytes() == b"<html>bad gateway</html>"
+    assert failed["file"] == "semantic_scholar/snowball/page_0001.failed.json"
+    assert failed["request"]["url"].endswith("/paper/DOI:10.1000/seed")
+    assert (result.run_dir / failed["file"]).read_bytes() == b"<html>bad gateway</html>"

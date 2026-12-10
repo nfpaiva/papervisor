@@ -15,6 +15,8 @@ The run is written like a search run, so ``papervisor dedupe`` merges it::
     runs/{run_id}/{source}/snowball/page_0001.json  raw responses, as received
     runs/{run_id}/{source}/snowball/page_0002.failed.json  one that could not be
                                                     read (secrets redacted)
+
+In run.json, each saved page is listed as ``{file, request}``.
     runs/{run_id}/{source}/snowball/records.jsonl   the records found
 
 Records found carry no ``found_by``, and one ``snowball`` entry
@@ -389,7 +391,8 @@ class _Snowball:
         folder.mkdir(parents=True, exist_ok=True)
         filename = f"page_{self.page_count[name]:04d}{suffix}.{page.raw_ext}"
         (folder / filename).write_bytes(page.raw)
-        return {"page": f"{name}/{QUERY_ID}/{filename}", **page.request}
+        # Apart, so a request parameter (OpenAlex's "page") never hides the file.
+        return {"file": f"{name}/{QUERY_ID}/{filename}", "request": dict(page.request)}
 
     def _failure(
         self, name: str, exc: Exception
