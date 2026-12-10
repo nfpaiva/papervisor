@@ -190,6 +190,24 @@ Each run is a `runs/{timestamp}/` folder like a search run: the raw responses, `
 - **Withheld lists:** Semantic Scholar has no reference lists for some publishers. Such an expansion is noted in the summary and in `run.json`; OpenAlex usually has the list.
 - **Errors:** as with `search`, a failed lookup or expansion is recorded, the run carries on, and the command exits with status 1.
 
+#### Screening in the browser
+
+```bash
+papervisor web --protocol path/to/protocol.yaml --out ~/reviews/my_review --reviewer "your name"
+# then open http://127.0.0.1:5000/
+```
+
+One server shows one review, read from `corpus.jsonl` in `--out`; nothing about the review is kept anywhere else. To open another review, stop the server and start it with that review's `--protocol` and `--out`.
+
+- **Overview:** counts by current decision, and the PRISMA flow.
+- **Records:** every record, filtered by decision (to screen, included, excluded, borderline) and searched by title, author, venue or id.
+- **A record:** its metadata, abstract and links, its decision at each stage, and its history. Records are addressed by `record_id`; an old id from `aliases` leads to the current record.
+- **Deciding:** include, exclude or borderline, with an optional criterion and reason, at title/abstract, or at full text once the record has its full text (`fulltext_path`). By default the next record to screen opens after each decision.
+
+A decision made here goes through the same path as `import-decisions`: it is checked, kept in `screening_history` (source `web`), marked `human_override` with `--reviewer` as `screened_by`, and `prisma.json` is recomputed. Commands run while the server is up show at once. Commands that write the corpus and the web UI take turns through a lock file (`.corpus.lock`), so neither loses the other's changes. The server listens on this computer only, unless `--host` says otherwise.
+
+The older web UI (`papervisor pdf web`) still runs on `projects_index.yaml` projects until it is replaced ([#41](https://github.com/nfpaiva/papervisor/issues/41)).
+
 ---
 
 > 💡 **Want to contribute?**

@@ -1,0 +1,17 @@
+{% extends "webui/base.html" %}
+{% block content %}
+<h1>{{ protocol.title or protocol.id }}</h1>
+<p class="muted">Protocol <code>{{ protocol.id }}</code>, version {{ protocol.version }} · files in <code>{{ out_dir }}</code> · decisions recorded as <code>{{ reviewer }}</code></p>
+
+<div class="tiles">
+  {% for show in ["all", "to_screen", "include", "exclude", "borderline"] %}
+    <a class="tile" href="{{ url_for('records', show=show) }}">
+      <span class="n">{{ counts[show] }}</span>{{ filter_labels[show] }}
+    </a>
+  {% endfor %}
+</div>
+<p class="muted">Included, excluded and borderline count each record's current decision, at the furthest stage it reached.</p>
+
+<h2>PRISMA flow</h2>
+<pre>{{ prisma_text }}</pre>
+{% endblock %}

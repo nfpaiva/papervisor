@@ -1,0 +1,9 @@
+{% extends "webui/base.html" %}
+{% block content %}
+<h1>No corpus yet</h1>
+<div class="card">
+  <p>There is no <code>corpus.jsonl</code> in <code>{{ out_dir }}</code>. Build it first, then reload this page:</p>
+  <pre>papervisor search --protocol {{ protocol_path or "protocol.yaml" }} --out {{ out_dir }}
+papervisor dedupe --protocol {{ protocol_path or "protocol.yaml" }} --out {{ out_dir }}</pre>
+</div>
+{% endblock %}

@@ -1,0 +1,8 @@
+{% extends "webui/base.html" %}
+{% block title %}Not available{% endblock %}
+{% block content %}
+<div class="card">
+  <p>{{ message }}</p>
+  <p><a href="{{ url_for('records') }}">Back to the records</a></p>
+</div>
+{% endblock %}

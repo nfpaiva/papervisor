@@ -1,0 +1,286 @@
+"""The web UI on a review's corpus (#41): pages, decisions and the lock."""
+
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import pytest
+import yaml
+from flask.testing import FlaskClient
+
+from papervisor.cli import main
+from papervisor.corpus.decisions import Defaults, import_decisions
+from papervisor.dedupe.corpus import LOCK_FILE, corpus_lock
+from papervisor.webui import ReviewStore, create_app
+
+
+def write_protocol(tmp_path: Path) -> Path:
+    """A minimal protocol."""
+    data = {
+        "id": "demo",
+        "version": "1",
+        "title": "Routing review",
+        "sources": ["openalex"],
+        "blocks": {"a": ["call center"]},
+        "queries": {"q1": {"blocks": ["a"]}},
+    }
+    path = tmp_path / "protocol.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    return path
+
+
+def record(n: int, **fields: Any) -> Dict[str, Any]:
+    """Corpus record ``n``, found by a search."""
+    return {
+        "record_id": f"doi:10.1000/{n}",
+        "doi": f"10.1000/{n}",
+        "title": f"Paper {n} on call routing",
+        "authors": ["Ada Lovelace", "Alan Turing"],
+        "year": 2020,
+        "abstract": f"Abstract of paper {n}.",
+        "found_by": [{"source": "openalex", "query_id": "q1", "run": "r1"}],
+        "snowball": [],
+        "aliases": [],
+        **fields,
+    }
+
+
+def write_corpus(out: Path, records: List[Dict[str, Any]]) -> None:
+    """Write corpus.jsonl."""
+    out.mkdir(parents=True, exist_ok=True)
+    text = "".join(json.dumps(r) + "\n" for r in records)
+    (out / "corpus.jsonl").write_text(text, encoding="utf-8")
+
+
+def read_corpus(out: Path) -> Dict[str, Dict[str, Any]]:
+    """corpus.jsonl by record id."""
+    lines = (out / "corpus.jsonl").read_text(encoding="utf-8").splitlines()
+    return {r["record_id"]: r for r in map(json.loads, lines)}
+
+
+def app_for(
+    tmp_path: Path,
+    records: Optional[List[Dict[str, Any]]] = None,
+    reviewer: Optional[str] = "ada",
+) -> Tuple[FlaskClient, Path]:
+    """A test client over a corpus in tmp_path/out, and that directory."""
+    out = tmp_path / "out"
+    if records is not None:
+        write_corpus(out, records)
+    store = ReviewStore(write_protocol(tmp_path), out, reviewer)
+    app = create_app(store)
+    app.config["TESTING"] = True
+    return app.test_client(), out
+
+
+def token(client: FlaskClient, record_id: str) -> str:
+    """The form token on a record page."""
+    html = client.get("/record", query_string={"id": record_id}).get_data(True)
+    found = re.search(r'name="csrf_token" value="([0-9a-f]+)"', html)
+    assert found, "no decision form on the page"
+    return found.group(1)
+
+
+def decide(client: FlaskClient, record_id: str, decision: str, **form: str) -> Any:
+    """Post a decision with the page's token."""
+    data = {
+        "csrf_token": token(client, record_id),
+        "id": record_id,
+        "stage": "title_abstract",
+        "decision": decision,
+        "then": "next",  # the checkbox is ticked by default
+        **form,
+    }
+    return client.post("/decide", data=data)
+
+
+def test_without_a_corpus_the_overview_says_what_to_run(tmp_path: Path) -> None:
+    """No corpus yet: the page names the commands that build it."""
+    client, out = app_for(tmp_path)
+    html = client.get("/").get_data(True)
+    assert "No corpus yet" in html and "papervisor dedupe" in html
+    assert str(out) in html
+
+
+def test_overview_counts_and_prisma(tmp_path: Path) -> None:
+    """Counts by current decision, and the PRISMA flow from the corpus."""
+    excluded = record(2, screen_decision="exclude", screen_criterion="EC1")
+    client, _ = app_for(tmp_path, [record(1), excluded, record(3)])
+    html = client.get("/").get_data(True)
+    assert "Routing review" in html
+    tiles = re.findall(r'<span class="n">(\d+)</span>([^<]+)', html)
+    assert [(n, label.strip()) for n, label in tiles] == [
+        ("3", "All"),
+        ("2", "To screen"),
+        ("0", "Included"),
+        ("1", "Excluded"),
+        ("0", "Borderline"),
+    ]
+    assert "records identified" in html and "EC1" in html
+
+
+def test_records_filter_search_and_pages(tmp_path: Path) -> None:
+    """Filters by decision, searches title/author/venue/id, pages by 50."""
+    records = [record(n) for n in range(1, 61)]
+    records[0]["screen_decision"] = "include"
+    records[1]["venue"] = "Journal of Queueing"
+    client, _ = app_for(tmp_path, records)
+    page1 = client.get("/records").get_data(True)
+    assert "60 records · page 1 of 2" in page1 and "Paper 50 on" in page1
+    assert "Paper 51 on" not in page1
+    page2 = client.get("/records?page=2").get_data(True)
+    assert "Paper 51 on" in page2 and "Paper 1 on" not in page2
+    included = client.get("/records?show=include").get_data(True)
+    assert "1 record" in included and "Paper 1 on" in included
+    to_screen = client.get("/records?show=to_screen").get_data(True)
+    assert "59 records" in to_screen
+    found = client.get("/records?q=queueing").get_data(True)
+    assert "1 record" in found and "Paper 2 on" in found
+    assert "1 record" in client.get("/records?q=10.1000/7 ").get_data(True)
+
+
+def test_record_page_alias_and_unknown(tmp_path: Path) -> None:
+    """A record by id; an alias redirects to the current id; unknown is 404."""
+    client, _ = app_for(tmp_path, [record(1, aliases=["t:abc"])])
+    html = client.get("/record?id=doi:10.1000/1").get_data(True)
+    assert "Paper 1 on call routing" in html and "Abstract of paper 1." in html
+    assert "https://doi.org/10.1000/1" in html
+    moved = client.get("/record?id=t:abc")
+    assert moved.status_code == 302
+    assert moved.headers["Location"].endswith("/record?id=doi:10.1000/1")
+    missing = client.get("/record?id=doi:nope")
+    assert missing.status_code == 404 and "doi:nope" in missing.get_data(True)
+
+
+def test_a_decision_goes_through_the_import_path(tmp_path: Path) -> None:
+    """Saved with history, as a person's decision, and PRISMA is rewritten."""
+    client, out = app_for(tmp_path, [record(1), record(2)])
+    response = decide(
+        client, "doi:10.1000/1", "exclude", criterion="EC2", reason="Not routing"
+    )
+    assert response.status_code == 302
+    # "then next to screen" is ticked by default.
+    assert response.headers["Location"].endswith("/record?id=doi:10.1000/2")
+    saved = read_corpus(out)["doi:10.1000/1"]
+    assert saved["screen_decision"] == "exclude"
+    assert saved["screen_criterion"] == "EC2"
+    assert saved["screen_reason"] == "Not routing"
+    assert saved["screened_by"] == "ada" and saved["human_override"] is True
+    [entry] = saved["screening_history"]
+    assert entry["source"] == "web" and entry["stage"] == "title_abstract"
+    prisma = json.loads((out / "prisma.json").read_text(encoding="utf-8"))
+    assert prisma["screening"]["excluded"] == 1
+    assert "EC2" in (out / "corpus.csv").read_text(encoding="utf-8")
+    page = client.get("/record?id=doi:10.1000/1").get_data(True)
+    assert "Not routing" in page and "(person)" in page
+
+
+def test_the_same_decision_twice_changes_nothing(tmp_path: Path) -> None:
+    """Repeating a decision is reported, not added to the history again."""
+    client, out = app_for(tmp_path, [record(1)])
+    decide(client, "doi:10.1000/1", "include", then="")
+    before = (out / "corpus.jsonl").read_text(encoding="utf-8")
+    response = decide(client, "doi:10.1000/1", "include", then="")
+    assert response.headers["Location"].endswith("/record?id=doi:10.1000/1")
+    assert (out / "corpus.jsonl").read_text(encoding="utf-8") == before
+    page = client.get(response.headers["Location"]).get_data(True)
+    assert "Already recorded" in page
+
+
+def test_a_web_decision_is_protected_from_tools(tmp_path: Path) -> None:
+    """A later import from a tool does not replace a decision made here."""
+    client, out = app_for(tmp_path, [record(1)])
+    decide(client, "doi:10.1000/1", "include")
+    tool = tmp_path / "tool.csv"
+    tool.write_text("record_id,screen_decision\ndoi:10.1000/1,exclude\n")
+    result = import_decisions(out, tool, Defaults(screened_by="model:x"))
+    assert result.protected == ["doi:10.1000/1 (title_abstract)"]
+
+
+def test_bad_posts_change_nothing(tmp_path: Path) -> None:
+    """No token, an unknown stage or decision: refused, corpus untouched."""
+    client, out = app_for(tmp_path, [record(1)])
+    before = (out / "corpus.jsonl").read_text(encoding="utf-8")
+    forged = client.post(
+        "/decide",
+        data={"id": "doi:10.1000/1", "stage": "title_abstract", "decision": "include"},
+    )
+    assert forged.status_code == 400
+    no_text = decide(client, "doi:10.1000/1", "include", stage="full_text")
+    assert no_text.status_code == 400 and "full_text" in no_text.get_data(True)
+    wrong = decide(client, "doi:10.1000/1", "maybe", then="")
+    assert wrong.status_code == 302
+    page = client.get(wrong.headers["Location"]).get_data(True)
+    assert "screen_decision" in page and "maybe" in page
+    assert (out / "corpus.jsonl").read_text(encoding="utf-8") == before
+
+
+def test_full_text_opens_once_the_text_is_there(tmp_path: Path) -> None:
+    """The full-text form appears once the record has its full text."""
+    with_text = record(2, fulltext_path="fulltext/2.pdf", fulltext_status="extracted")
+    client, out = app_for(tmp_path, [record(1), with_text])
+    without = client.get("/record?id=doi:10.1000/1").get_data(True)
+    assert without.count('name="stage"') == 1
+    assert "open once the record" in without
+    response = decide(client, "doi:10.1000/2", "include", stage="full_text")
+    assert response.status_code == 302
+    saved = read_corpus(out)["doi:10.1000/2"]
+    assert saved["screen_stage"] == "full_text"
+
+
+def test_the_store_follows_changes_made_by_the_cli(tmp_path: Path) -> None:
+    """A corpus rewritten by another command is read again."""
+    client, out = app_for(tmp_path, [record(1)])
+    assert "1 record" in client.get("/records").get_data(True)
+    write_corpus(out, [record(1), record(2), record(3)])
+    assert "3 records" in client.get("/records").get_data(True)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="flock is POSIX only")
+def test_the_corpus_lock_is_exclusive(tmp_path: Path) -> None:
+    """While one writer holds the lock, another cannot take it."""
+    import fcntl
+
+    tmp_path.mkdir(exist_ok=True)
+    with corpus_lock(tmp_path):
+        with open(tmp_path / LOCK_FILE, "a") as other:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with open(tmp_path / LOCK_FILE, "a") as other:
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)  # free again
+
+
+def test_cli_web_serves_the_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """`papervisor web` builds the app and runs it on localhost by default."""
+    out = tmp_path / "out"
+    write_corpus(out, [record(1)])
+    protocol = write_protocol(tmp_path)
+    ran: Dict[str, Any] = {}
+    monkeypatch.setattr(
+        "flask.Flask.run", lambda self, **kwargs: ran.update(kwargs, app=self)
+    )
+    argv = ["papervisor", "web", "--protocol", str(protocol), "--out", str(out)]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as exited:
+        main()
+    assert exited.value.code == 0
+    assert ran["host"] == "127.0.0.1" and ran["port"] == 5000
+    assert "http://127.0.0.1:5000/" in capsys.readouterr().out
+    client = ran["app"].test_client()
+    assert "Paper 1 on call routing" in client.get("/records").get_data(True)
+
+
+def test_cli_web_reports_a_bad_protocol(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """A protocol that cannot be loaded is an error, not a traceback."""
+    argv = ["papervisor", "web", "--protocol", str(tmp_path / "no.yaml")]
+    monkeypatch.setattr(sys, "argv", argv + ["--out", str(tmp_path)])
+    with pytest.raises(SystemExit) as exited:
+        main()
+    assert exited.value.code == 1
+    assert "Error:" in capsys.readouterr().err

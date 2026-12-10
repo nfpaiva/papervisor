@@ -1,0 +1,83 @@
+{% extends "webui/base.html" %}
+{% block title %}{{ record.title or record.record_id }}{% endblock %}
+{% block content %}
+<p class="muted"><a href="{{ url_for('records') }}">← Records</a>
+  {% if next_record %} · <a href="{{ url_for('record', id=next_record.record_id) }}">Next to screen →</a>{% endif %}</p>
+<h1>{{ record.title or record.record_id }}</h1>
+<p class="muted">{{ (record.authors or []) | join(", ") }}{% if record.year %} · {{ record.year }}{% endif %}{% if record.venue %} · {{ record.venue }}{% endif %}</p>
+
+<div class="card">
+  <dl>
+    <dt>Record id</dt><dd><code>{{ record.record_id }}</code>{% if record.aliases %} <span class="muted">(also {{ record.aliases | join(", ") }})</span>{% endif %}</dd>
+    {% if record.doi %}<dt>DOI</dt><dd><a href="https://doi.org/{{ record.doi }}" rel="noopener noreferrer" target="_blank">{{ record.doi }}</a></dd>{% endif %}
+    {% if record.url %}<dt>Link</dt><dd><a href="{{ record.url }}" rel="noopener noreferrer" target="_blank">{{ record.url }}</a></dd>{% endif %}
+    {% if record.oa_pdf_url %}<dt>Open access PDF</dt><dd><a href="{{ record.oa_pdf_url }}" rel="noopener noreferrer" target="_blank">{{ record.oa_pdf_url }}</a></dd>{% endif %}
+    {% if record.cited_by_count is not none %}<dt>Cited by</dt><dd>{{ record.cited_by_count }}</dd>{% endif %}
+    <dt>Found by</dt><dd>
+      {% for found in record.found_by or [] %}{{ found.source }} ({{ found.query_id }}){% if not loop.last %}, {% endif %}{% endfor %}
+      {% if record.snowball %}{% if record.found_by %}; {% endif %}snowballing ({{ record.snowball | length }} link{{ "" if record.snowball | length == 1 else "s" }}){% endif %}
+    </dd>
+    {% if record.fulltext_status %}<dt>Full text</dt><dd>{{ record.fulltext_status }}</dd>{% endif %}
+  </dl>
+</div>
+
+{% if record.abstract %}
+<h2>Abstract</h2>
+<div class="card">{{ record.abstract }}</div>
+{% endif %}
+
+<h2>Decision</h2>
+<div class="card">
+  {% for stage in all_stages %}
+  <div class="stage">
+    <strong>{{ stage_labels[stage] }}</strong>
+    {% set current = decisions.get(stage) %}
+    {% if current %}
+      <span class="badge {{ current.decision }}">{{ current.decision }}</span>
+      <span class="muted">{% if current.criterion %}{{ current.criterion }} · {% endif %}{{ current.screened_by or "unknown" }}{% if current.human_override %} (person){% endif %}{% if current.at %} · {{ current.at[:16] | replace("T", " ") }}{% endif %}</span>
+      {% if current.reason %}<div class="muted">{{ current.reason }}</div>{% endif %}
+    {% else %}
+      <span class="muted">no decision yet</span>
+    {% endif %}
+    {% if stage in stages %}
+    <form method="post" action="{{ url_for('decide') }}">
+      <input type="hidden" name="csrf_token" value="{{ token }}">
+      <input type="hidden" name="id" value="{{ record.record_id }}">
+      <input type="hidden" name="stage" value="{{ stage }}">
+      <div class="row">
+        <input type="text" name="criterion" placeholder="Criterion (e.g. EC2)" size="14">
+        <input type="text" name="reason" placeholder="Reason (optional)" size="40">
+        <label class="muted"><input type="checkbox" name="then" value="next" checked> then next to screen</label>
+      </div>
+      <div class="row">
+        {% for choice in choices %}
+          <button type="submit" name="decision" value="{{ choice }}" class="{{ choice }}">{{ choice | capitalize }}</button>
+        {% endfor %}
+      </div>
+    </form>
+    {% else %}
+      <div class="muted">Full-text decisions open once the record's full text is in the corpus.</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+{% if history %}
+<h2>History</h2>
+<table>
+  <thead><tr><th>When</th><th>Stage</th><th>Decision</th><th>Criterion</th><th>By</th><th>From</th></tr></thead>
+  <tbody>
+  {% for entry in history %}
+    <tr>
+      <td>{{ (entry.at or "")[:16] | replace("T", " ") }}</td>
+      <td>{{ stage_labels.get(entry.stage, entry.stage) }}</td>
+      <td><span class="badge {{ entry.decision }}">{{ entry.decision }}</span>{% if entry.reason %}<div class="muted">{{ entry.reason }}</div>{% endif %}</td>
+      <td>{{ entry.criterion or "" }}</td>
+      <td>{{ entry.screened_by or "" }}{% if entry.human_override %} (person){% endif %}</td>
+      <td>{{ entry.source or "" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

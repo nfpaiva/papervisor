@@ -76,6 +76,15 @@ def import_decisions(
     now: Optional[datetime] = None,
 ) -> ImportResult:
     """Apply the decisions in ``path`` to ``out_dir``'s corpus (not written)."""
+    records = load_corpus(out_dir)
+    rows, columns = read_rows(Path(path))
+    return apply_decisions(
+        records, rows, columns, Path(path).name, defaults, force, now
+    )
+
+
+def load_corpus(out_dir: Path) -> List[Dict[str, Any]]:
+    """The corpus records, or DecisionsError if missing or invalid."""
     corpus_path = Path(out_dir) / CORPUS_JSONL
     if not corpus_path.is_file():
         raise DecisionsError([f"no corpus in {out_dir}: run 'papervisor dedupe' first"])
@@ -83,16 +92,35 @@ def import_decisions(
     invalid = corpus_problems(records, conflicts=False)
     if invalid:
         raise DecisionsError([f"{CORPUS_JSONL}: {problem}" for problem in invalid])
-    rows, columns = read_rows(Path(path))
+    return records
+
+
+def apply_decisions(
+    records: List[Dict[str, Any]],
+    rows: "Rows",
+    columns: List[str],
+    source: str,
+    defaults: Optional[Defaults] = None,
+    force: bool = False,
+    now: Optional[datetime] = None,
+) -> ImportResult:
+    """Apply decision rows to ``records`` in place; ``source`` names their origin.
+
+    Rows are ``(line number, row)`` pairs with the import file's columns.
+    On any problem DecisionsError is raised; ``records`` may then be partly
+    changed, so the caller must not write them.
+    """
     result = ImportResult(records=records)
     ignored = sorted(set(columns) - INPUT_COLUMNS)
     if ignored:
         result.warnings.append("columns ignored: " + ", ".join(ignored))
     stamp = {
         "at": (now or datetime.now(timezone.utc)).isoformat(),
-        "source": Path(path).name,
+        "source": source,
     }
-    decisions = _parse(rows, _index(records), defaults or Defaults(), stamp, result)
+    decisions = _parse(
+        rows, record_index(records), defaults or Defaults(), stamp, result
+    )
     # Title/abstract first, so a file may fix both stages of a record at once.
     decisions.sort(key=lambda item: STAGES.index(item[2]["stage"]))
     for position, _, entry in decisions:
@@ -173,7 +201,7 @@ def _read_json_lines(path: Path) -> Tuple[Rows, List[str]]:
     return rows, columns
 
 
-def _index(records: List[Dict[str, Any]]) -> Dict[str, int]:
+def record_index(records: List[Dict[str, Any]]) -> Dict[str, int]:
     """Position of each record by its id and its aliases (ids win)."""
     index: Dict[str, int] = {}
     for position, record in enumerate(records):

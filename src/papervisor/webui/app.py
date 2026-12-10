@@ -1,0 +1,211 @@
+"""The web UI for one review: ``papervisor web --protocol ... --out ...``.
+
+Pages (a record is named by its ``record_id`` in the query string, since
+ids hold ``:`` and ``/``; an old id from ``aliases`` redirects to the
+current one):
+
+- ``/``: the review, its counts and the PRISMA flow;
+- ``/records?show=&q=&page=``: the records, filtered by decision and text;
+- ``/record?id=``: one record, its decisions and history, and the form to
+  decide at title/abstract or (once its full text is there) full text.
+
+Decisions are posted to ``/decide`` with a per-session token, so another
+web page cannot post one through the browser.
+"""
+
+import math
+import os
+import secrets
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from flask import (
+    Flask,
+    abort,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+
+from ..corpus.prisma import render_prisma
+from ..corpus.screening import (
+    DECISIONS,
+    FULL_TEXT,
+    STAGES,
+    TITLE_ABSTRACT,
+    current_decisions,
+)
+from .store import FILTERS, Decision, DecisionsError, ReviewStore, stages_open
+
+PAGE_SIZE = 50
+STAGE_LABELS = {TITLE_ABSTRACT: "Title/abstract", FULL_TEXT: "Full text"}
+FILTER_LABELS = {
+    "all": "All",
+    "to_screen": "To screen",
+    "include": "Included",
+    "exclude": "Excluded",
+    "borderline": "Borderline",
+}
+TOKEN = "csrf_token"  # nosec B105 - the form field's name, not a secret
+
+
+def create_app(store: ReviewStore) -> Flask:
+    """Build the Flask app serving ``store``'s review."""
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = os.environ.get(
+        "PAPERVISOR_SECRET_KEY"
+    ) or secrets.token_hex(32)
+    app.config["STORE"] = store
+
+    @app.context_processor
+    def common() -> Dict[str, Any]:
+        """Values every page uses."""
+        return {
+            "protocol": store.protocol,
+            "stage_labels": STAGE_LABELS,
+            "filter_labels": FILTER_LABELS,
+            "token": _token(),
+        }
+
+    @app.route("/")
+    def overview() -> Any:
+        """The review's counts and PRISMA flow."""
+        if not store.has_corpus():
+            return render_template(
+                "webui/no_corpus.html",
+                out_dir=store.out_dir,
+                protocol_path=store.protocol_path,
+            )
+        records = store.records()
+        prisma = store.prisma()
+        counts = {show: len(store.listed(show)) for show in FILTERS}
+        return render_template(
+            "webui/overview.html",
+            total=len(records),
+            counts=counts,
+            prisma_text=render_prisma(prisma),
+            out_dir=store.out_dir,
+            reviewer=store.reviewer,
+        )
+
+    @app.route("/records")
+    def records() -> Any:
+        """A page of records, filtered by decision and text."""
+        show = request.args.get("show", "all")
+        if show not in FILTERS:
+            show = "all"
+        query = request.args.get("q", "").strip()
+        listed = store.listed(show, query)
+        pages = max(1, math.ceil(len(listed) / PAGE_SIZE))
+        page = min(max(_int(request.args.get("page"), 1), 1), pages)
+        start = (page - 1) * PAGE_SIZE
+        return render_template(
+            "webui/records.html",
+            records=listed[start : start + PAGE_SIZE],
+            matching=len(listed),
+            show=show,
+            query=query,
+            page=page,
+            pages=pages,
+        )
+
+    @app.route("/record")
+    def record() -> Any:
+        """One record: metadata, decisions, history and the decision form."""
+        record_id = request.args.get("id", "")
+        found = store.find(record_id)
+        if found is None:
+            abort(404, f"No record {record_id!r} in the corpus.")
+        if found["record_id"] != record_id:  # an alias: show the current id
+            return redirect(url_for("record", id=found["record_id"]))
+        next_record = store.next_to_screen(record_id)
+        return render_template(
+            "webui/record.html",
+            record=found,
+            decisions=current_decisions(found),
+            history=list(reversed(found.get("screening_history") or [])),
+            stages=stages_open(found),
+            all_stages=STAGES,
+            choices=DECISIONS,
+            next_record=next_record,
+        )
+
+    @app.route("/decide", methods=["POST"])
+    def decide() -> Any:
+        """Record a decision from the form, then show the record or the next."""
+        sent = request.form.get(TOKEN)
+        if not sent or sent != session.get(TOKEN):
+            abort(400, "The form expired: reload the page and try again.")
+        record_id = request.form.get("id", "")
+        found = store.find(record_id)
+        if found is None:
+            abort(404, f"No record {record_id!r} in the corpus.")
+        stage = request.form.get("stage", "")
+        if stage not in stages_open(found):
+            abort(400, f"No decision can be made at stage {stage!r} yet.")
+        decision = Decision(
+            record_id=found["record_id"],
+            stage=stage,
+            decision=request.form.get("decision", ""),
+            criterion=request.form.get("criterion", ""),
+            reason=request.form.get("reason", ""),
+        )
+        try:
+            result = store.decide(decision)
+        except DecisionsError as exc:
+            for problem in exc.problems:
+                flash(problem, "error")
+            return redirect(url_for("record", id=found["record_id"]))
+        label = f"{STAGE_LABELS[stage]}: {decision.decision}"
+        if result.applied:
+            flash(f"Saved ({label}).", "success")
+        else:
+            flash(f"Already recorded ({label}).", "info")
+        target = _next_target(store, found["record_id"])
+        return redirect(target)
+
+    @app.errorhandler(400)
+    @app.errorhandler(404)
+    def error(exc: Any) -> Any:
+        """A plain page for bad requests and unknown records."""
+        return (
+            render_template("webui/error.html", message=exc.description),
+            exc.code,
+        )
+
+    return app
+
+
+def _next_target(store: ReviewStore, record_id: str) -> str:
+    """Where to go after a decision: the next record to screen, if asked."""
+    if request.form.get("then") == "next":
+        following = store.next_to_screen(record_id)
+        if following is not None:
+            return url_for("record", id=following["record_id"])
+        flash("No records left to screen.", "info")
+    return url_for("record", id=record_id)
+
+
+def _token() -> str:
+    """This session's form token, created on first use."""
+    if TOKEN not in session:
+        session[TOKEN] = secrets.token_hex(16)
+    return str(session[TOKEN])
+
+
+def _int(value: Optional[str], default: int) -> int:
+    """A whole number from a query parameter, or ``default``."""
+    try:
+        return int(value or "")
+    except ValueError:
+        return default
+
+
+def make_app(
+    protocol_path: Path, out_dir: Path, reviewer: Optional[str] = None
+) -> Flask:
+    """Build the app for the review of ``protocol_path`` in ``out_dir``."""
+    return create_app(ReviewStore(protocol_path, out_dir, reviewer))
