@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}{{ protocol.title or protocol.id }}{% endblock %} · Papervisor</title>
+  <style>
+    :root { --ink: #1f2d3a; --muted: #66727f; --line: #d8dee4; --bg: #f4f6f8; --card: #fff;
+            --accent: #2f6fb0; --include: #1f7a45; --exclude: #b23a2e; --borderline: #9a6400; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+    header { background: var(--ink); color: #fff; padding: .7rem 1.5rem; display: flex; gap: 1.5rem; align-items: baseline; flex-wrap: wrap; }
+    header .name { font-weight: 600; }
+    header a { color: #cfe0f1; text-decoration: none; }
+    header a:hover, header a.here { color: #fff; text-decoration: underline; }
+    main { max-width: 1100px; margin: 1.5rem auto; padding: 0 1.5rem; }
+    h1 { font-size: 1.4rem; margin: 0 0 .3rem; }
+    h2 { font-size: 1.1rem; margin: 1.5rem 0 .6rem; }
+    .muted { color: var(--muted); }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 1rem 1.2rem; margin-bottom: 1rem; }
+    .flash { padding: .6rem 1rem; border-radius: 6px; margin-bottom: 1rem; border: 1px solid var(--line); background: #fff; }
+    .flash.success { border-color: var(--include); }
+    .flash.error { border-color: var(--exclude); color: var(--exclude); }
+    table { width: 100%; border-collapse: collapse; background: var(--card); }
+    th, td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { font-size: .85rem; color: var(--muted); font-weight: 600; }
+    a { color: var(--accent); }
+    .tiles { display: flex; gap: .8rem; flex-wrap: wrap; }
+    .tile { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: .7rem 1rem; min-width: 9rem; text-decoration: none; color: inherit; }
+    .tile .n { font-size: 1.5rem; font-weight: 600; display: block; }
+    .badge { display: inline-block; padding: 0 .45rem; border-radius: 4px; font-size: .8rem; border: 1px solid currentColor; white-space: nowrap; }
+    .include { color: var(--include); } .exclude { color: var(--exclude); } .borderline { color: var(--borderline); }
+    pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: .8rem 1rem; overflow-x: auto; }
+    form.inline { display: inline; }
+    input[type=text], input[type=search], select, textarea { font: inherit; padding: .35rem .5rem; border: 1px solid var(--line); border-radius: 4px; }
+    textarea { width: 100%; }
+    button { font: inherit; padding: .35rem .9rem; border-radius: 4px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+    button.include { border-color: var(--include); } button.exclude { border-color: var(--exclude); } button.borderline { border-color: var(--borderline); }
+    .filters a { margin-right: .8rem; }
+    .filters a.here { font-weight: 600; color: var(--ink); text-decoration: none; }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0; }
+    dt { color: var(--muted); }
+    dd { margin: 0; }
+    .stage { border-top: 1px solid var(--line); padding-top: .8rem; margin-top: .8rem; }
+    .stage:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+    .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin: .4rem 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="name">{{ protocol.title or protocol.id }}</span>
+    <a href="{{ url_for('overview') }}" class="{{ 'here' if request.endpoint == 'overview' }}">Overview</a>
+    <a href="{{ url_for('records') }}" class="{{ 'here' if request.endpoint == 'records' }}">Records</a>
+    <a href="{{ url_for('records', show='to_screen') }}">To screen</a>
+  </header>
+  <main>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+      <div class="flash {{ category }}">{{ message }}</div>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

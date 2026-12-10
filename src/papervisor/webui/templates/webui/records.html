@@ -1,0 +1,44 @@
+{% extends "webui/base.html" %}
+{% block title %}Records{% endblock %}
+{% block content %}
+<h1>Records</h1>
+<div class="row">
+  <div class="filters">
+    {% for show_option, label in filter_labels.items() %}
+      <a href="{{ url_for('records', show=show_option, q=query or None) }}" class="{{ 'here' if show_option == show }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+  <form method="get" action="{{ url_for('records') }}" class="row">
+    <input type="hidden" name="show" value="{{ show }}">
+    <input type="search" name="q" value="{{ query }}" placeholder="Title, author, venue or id" size="32">
+    <button type="submit">Search</button>
+  </form>
+</div>
+<p class="muted">{{ matching }} record{{ "" if matching == 1 else "s" }}{% if pages > 1 %} · page {{ page }} of {{ pages }}{% endif %}</p>
+
+<table>
+  <thead><tr><th>Title</th><th>Year</th><th>Authors</th><th>Decision</th></tr></thead>
+  <tbody>
+  {% for record in records %}
+    <tr>
+      <td><a href="{{ url_for('record', id=record.record_id) }}">{{ record.title or record.record_id }}</a>
+        {% if record.is_preprint %}<span class="badge muted">preprint</span>{% endif %}</td>
+      <td>{{ record.year or "" }}</td>
+      <td>{{ (record.authors or [])[:3] | join(", ") }}{% if (record.authors or []) | length > 3 %} et al.{% endif %}</td>
+      {% set current = decision_of(record) %}
+      <td>{% if current %}<span class="badge {{ current.decision }}">{{ current.decision }}</span>
+        <span class="muted">{{ stage_labels.get(current.stage, current.stage) }}</span>{% endif %}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="4" class="muted">No records match.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+{% if pages > 1 %}
+<p class="row">
+  {% if page > 1 %}<a href="{{ url_for('records', show=show, q=query or None, page=page - 1) }}">← Previous</a>{% endif %}
+  {% if page < pages %}<a href="{{ url_for('records', show=show, q=query or None, page=page + 1) }}">Next →</a>{% endif %}
+</p>
+{% endif %}
+{% endblock %}

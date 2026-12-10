@@ -66,6 +66,12 @@ where = ["src"]
 [tool.setuptools.package-dir]
 "" = "src"
 
+[tool.setuptools.package-data]
+# Templates are not Python files: list them, or a non-editable install
+# leaves them out and every page fails with TemplateNotFound.
+"papervisor.web" = ["templates/*.html"]
+"papervisor.webui" = ["templates/webui/*.html"]
+
 [tool.black]
 line-length = 88
 target-version = ['py312']

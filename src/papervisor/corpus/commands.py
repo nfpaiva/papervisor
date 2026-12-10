@@ -6,7 +6,14 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List
 
-from ..dedupe.corpus import CORPUS_CSV, CORPUS_JSONL, read_jsonl, write_csv, write_jsonl
+from ..dedupe.corpus import (
+    CORPUS_CSV,
+    CORPUS_JSONL,
+    corpus_lock,
+    read_jsonl,
+    write_csv,
+    write_jsonl,
+)
 from ..protocol.loader import load_protocol
 from .decisions import Defaults, DecisionsError, import_decisions, write_import
 from .prisma import PRISMA_JSON, render_prisma, write_prisma
@@ -76,7 +83,8 @@ def run_corpus_command(args: argparse.Namespace) -> int:
     }
     try:
         protocol_id = load_protocol(args.protocol).id
-        return handlers[args.command](args, protocol_id, Path(args.out))
+        with corpus_lock(Path(args.out)):
+            return handlers[args.command](args, protocol_id, Path(args.out))
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

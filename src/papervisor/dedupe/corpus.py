@@ -1,21 +1,26 @@
 """Reading search runs and the corpus, and writing corpus.jsonl / corpus.csv.
 
 The corpus holds screening decisions written by other tools, so it is
-replaced atomically: a failed write leaves the previous file intact.
+replaced atomically: a failed write leaves the previous file intact. Every
+command that reads the corpus to write it back, and the web UI, does so
+holding :func:`corpus_lock`, so two writers cannot lose each other's changes.
 """
 
 import csv
 import json
 import os
+import sys
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterator, List
 
 from ..search.arxiv import arxiv_doi
 
 CORPUS_JSONL = "corpus.jsonl"
 CORPUS_CSV = "corpus.csv"
+LOCK_FILE = ".corpus.lock"
 # The run a record was read from, kept on run records for merging only (a
 # snowballed record has no found_by to tell); never written to the corpus.
 RUN_FIELD = "_run"
@@ -183,3 +188,25 @@ class atomic_write:
             os.replace(self.temp, self.path)
         else:
             os.unlink(self.temp)
+
+
+@contextmanager
+def corpus_lock(out_dir: Path) -> Iterator[None]:
+    """Hold the corpus's write lock while reading it and writing it back.
+
+    An exclusive ``flock`` on ``{out}/.corpus.lock``: other processes (a
+    second command, the web UI) wait for it. Nothing to lock while ``out``
+    does not exist. Windows has no ``flock``, so there the lock does nothing.
+    """
+    out_dir = Path(out_dir)
+    if not out_dir.is_dir() or sys.platform == "win32":
+        yield
+        return
+    import fcntl
+
+    with open(out_dir / LOCK_FILE, "a", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)

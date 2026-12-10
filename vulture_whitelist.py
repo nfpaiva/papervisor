@@ -357,3 +357,9 @@ preprocess_text
 # DownloadProgress.completed is serialised with dataclasses.asdict() into the
 # download-progress JSON read by the downloads page.
 _.completed  # noqa: F821  (attribute access marks the field as used)
+
+# --- src/papervisor/webui/app.py ---
+# Flask calls these through @app.context_processor and @app.route.
+_.common  # noqa: F821
+_.overview  # noqa: F821
+_.known_host  # noqa: F821
