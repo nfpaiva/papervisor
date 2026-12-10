@@ -25,8 +25,9 @@
         {% if record.is_preprint %}<span class="badge muted">preprint</span>{% endif %}</td>
       <td>{{ record.year or "" }}</td>
       <td>{{ (record.authors or [])[:3] | join(", ") }}{% if (record.authors or []) | length > 3 %} et al.{% endif %}</td>
-      <td>{% if record.screen_decision %}<span class="badge {{ record.screen_decision }}">{{ record.screen_decision }}</span>
-        <span class="muted">{{ stage_labels.get(record.screen_stage or "title_abstract", record.screen_stage) }}</span>{% endif %}</td>
+      {% set current = decision_of(record) %}
+      <td>{% if current %}<span class="badge {{ current.decision }}">{{ current.decision }}</span>
+        <span class="muted">{{ stage_labels.get(current.stage, current.stage) }}</span>{% endif %}</td>
     </tr>
   {% else %}
     <tr><td colspan="4" class="muted">No records match.</td></tr>

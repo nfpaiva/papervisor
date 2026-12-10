@@ -284,3 +284,59 @@ def test_cli_web_reports_a_bad_protocol(
         main()
     assert exited.value.code == 1
     assert "Error:" in capsys.readouterr().err
+
+
+def test_filters_and_list_use_the_resolved_decision(tmp_path: Path) -> None:
+    """A decision kept only in the history counts, at its furthest stage."""
+    history_only = record(
+        1,
+        screening_history=[
+            {"stage": "title_abstract", "decision": "include", "at": "2026-01-01"},
+            {"stage": "full_text", "decision": "exclude", "at": "2026-01-02"},
+        ],
+    )
+    client, _ = app_for(tmp_path, [history_only, record(2)])
+    excluded = client.get("/records?show=exclude").get_data(True)
+    assert "1 record" in excluded and "Paper 1 on" in excluded
+    assert 'class="badge exclude">exclude</span>' in excluded
+    assert "Full text" in excluded
+    assert "0 records" in client.get("/records?show=include").get_data(True)
+    to_screen = client.get("/records?show=to_screen").get_data(True)
+    assert "1 record" in to_screen and "Paper 2 on" in to_screen
+
+
+def test_a_snapshot_keeps_records_and_index_together(tmp_path: Path) -> None:
+    """A corpus rewritten in another order never mixes with an older index."""
+    out = tmp_path / "out"
+    write_corpus(out, [record(1), record(2)])
+    store = ReviewStore(write_protocol(tmp_path), out)
+    before = store.snapshot()
+    write_corpus(out, [record(3), record(2), record(1)])
+    after = store.snapshot()
+    assert before is not after
+    for snapshot in (before, after):
+        for record_id in ("doi:10.1000/1", "doi:10.1000/2"):
+            found = snapshot.find(record_id)
+            assert found is not None and found["record_id"] == record_id
+    assert before.find("doi:10.1000/3") is None
+    assert store.snapshot() is after  # unchanged file: not read again
+
+
+def test_every_template_is_packaged() -> None:
+    """pyproject's package-data lists every web template, for real installs."""
+    import fnmatch
+    import tomllib
+
+    root = Path(__file__).parents[2]
+    config = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    package_data = config["tool"]["setuptools"]["package-data"]
+    for package in ("papervisor.web", "papervisor.webui"):
+        folder = root / "src" / Path(*package.split("."))
+        templates = [
+            path.relative_to(folder).as_posix() for path in folder.rglob("*.html")
+        ]
+        assert templates
+        for template in templates:
+            assert any(
+                fnmatch.fnmatch(template, pattern) for pattern in package_data[package]
+            ), template

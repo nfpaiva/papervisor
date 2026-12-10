@@ -7,7 +7,8 @@ holding the corpus lock, with ``prisma.json`` recomputed after it.
 """
 
 import os
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -20,7 +21,7 @@ from ..corpus.decisions import (
     write_import,
 )
 from ..corpus.prisma import compute_prisma, write_prisma
-from ..corpus.screening import FULL_TEXT, STAGES, current_decisions
+from ..corpus.screening import FULL_TEXT, STAGES, current_decisions, furthest
 from ..dedupe.corpus import CORPUS_JSONL, corpus_lock, read_jsonl
 from ..protocol.loader import load_protocol
 from ..protocol.model import Protocol
@@ -43,6 +44,25 @@ class Decision:
     reason: str = ""
 
 
+@dataclass(frozen=True)
+class Snapshot:
+    """The corpus as read once, with its index: replaced whole, never changed.
+
+    A request works on one snapshot, so a corpus rewritten meanwhile (a
+    dedupe that moves records) cannot pair one version's index with
+    another's records.
+    """
+
+    records: List[Dict[str, Any]] = field(default_factory=list)
+    index: Dict[str, int] = field(default_factory=dict)
+    version: Optional[Tuple[int, int]] = None
+
+    def find(self, record_id: str) -> Optional[Dict[str, Any]]:
+        """The record with this id, or with it among its ``aliases``."""
+        position = self.index.get(record_id)
+        return None if position is None else self.records[position]
+
+
 class ReviewStore:
     """Reads one review's corpus and records decisions made in the browser."""
 
@@ -54,9 +74,8 @@ class ReviewStore:
         self.protocol: Protocol = load_protocol(self.protocol_path)
         self.out_dir = Path(out_dir)
         self.reviewer = (reviewer or "").strip() or DEFAULT_REVIEWER
-        self._records: List[Dict[str, Any]] = []
-        self._index: Dict[str, int] = {}
-        self._version: Optional[Tuple[int, int]] = None
+        self._snapshot = Snapshot()
+        self._reading = threading.Lock()
 
     @property
     def corpus_path(self) -> Path:
@@ -67,25 +86,27 @@ class ReviewStore:
         """Whether ``papervisor dedupe`` has written a corpus yet."""
         return self.corpus_path.is_file()
 
+    def snapshot(self) -> Snapshot:
+        """The corpus as it is now, re-read only when the file changed."""
+        with self._reading:  # one request re-reads; the others wait for it
+            try:
+                stat = os.stat(self.corpus_path)
+            except FileNotFoundError:
+                self._snapshot = Snapshot()
+                return self._snapshot
+            version = (stat.st_mtime_ns, stat.st_size)
+            if version != self._snapshot.version:
+                records = read_jsonl(self.corpus_path)
+                self._snapshot = Snapshot(records, record_index(records), version)
+            return self._snapshot
+
     def records(self) -> List[Dict[str, Any]]:
-        """The corpus records, re-read when the file changed."""
-        try:
-            stat = os.stat(self.corpus_path)
-        except FileNotFoundError:
-            self._records, self._index, self._version = [], {}, None
-            return self._records
-        version = (stat.st_mtime_ns, stat.st_size)
-        if version != self._version:
-            self._records = read_jsonl(self.corpus_path)
-            self._index = record_index(self._records)
-            self._version = version
-        return self._records
+        """The corpus records."""
+        return self.snapshot().records
 
     def find(self, record_id: str) -> Optional[Dict[str, Any]]:
         """The record with this id, or with it among its ``aliases``."""
-        records = self.records()
-        position = self._index.get(record_id)
-        return None if position is None else records[position]
+        return self.snapshot().find(record_id)
 
     def prisma(self) -> Dict[str, Any]:
         """PRISMA counts for the corpus as it is now."""
@@ -102,8 +123,9 @@ class ReviewStore:
 
     def next_to_screen(self, after: str) -> Optional[Dict[str, Any]]:
         """The first record without a decision after ``after``, wrapping round."""
-        records = self.records()
-        start = self._index.get(after, -1) + 1
+        snapshot = self.snapshot()
+        records = snapshot.records
+        start = snapshot.index.get(after, -1) + 1
         for record in records[start:] + records[:start]:
             if record["record_id"] != after and _shown(record, "to_screen"):
                 return record
@@ -145,13 +167,23 @@ def stages_open(record: Dict[str, Any]) -> List[str]:
     ]
 
 
+def current_decision(record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The record's current decision, at the furthest stage it reached.
+
+    Resolved from the history and the ``screen_*`` fields together, as on
+    the record page and in PRISMA, not from the fields alone.
+    """
+    return furthest(current_decisions(record))
+
+
 def _shown(record: Dict[str, Any], show: str) -> bool:
     """Whether a record passes a list filter (on its current decision)."""
+    if show == "all":
+        return True
+    current = current_decision(record)
     if show == "to_screen":
-        return not current_decisions(record)
-    if show in ("include", "exclude", "borderline"):
-        return record.get("screen_decision") == show
-    return True
+        return current is None
+    return current is not None and current.get("decision") == show
 
 
 def _matches(record: Dict[str, Any], words: List[str]) -> bool:
@@ -175,5 +207,7 @@ __all__ = [
     "DecisionsError",
     "FILTERS",
     "ReviewStore",
+    "Snapshot",
+    "current_decision",
     "stages_open",
 ]

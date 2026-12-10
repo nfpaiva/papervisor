@@ -38,7 +38,14 @@ from ..corpus.screening import (
     TITLE_ABSTRACT,
     current_decisions,
 )
-from .store import FILTERS, Decision, DecisionsError, ReviewStore, stages_open
+from .store import (
+    FILTERS,
+    Decision,
+    DecisionsError,
+    ReviewStore,
+    current_decision,
+    stages_open,
+)
 
 PAGE_SIZE = 50
 STAGE_LABELS = {TITLE_ABSTRACT: "Title/abstract", FULL_TEXT: "Full text"}
@@ -68,6 +75,7 @@ def create_app(store: ReviewStore) -> Flask:
             "stage_labels": STAGE_LABELS,
             "filter_labels": FILTER_LABELS,
             "token": _token(),
+            "decision_of": current_decision,
         }
 
     @app.route("/")
