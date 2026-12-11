@@ -113,6 +113,43 @@ def test_threads_sharing_a_client_take_turns() -> None:
     assert fake_time.sleeps == [pytest.approx(1.0), pytest.approx(1.0)]
 
 
+def test_a_waiting_thread_honours_a_retry_after_received_meanwhile() -> None:
+    """A lookup told to wait 7 s holds back one already waiting its turn."""
+    import threading
+
+    answers = {"a": [FakeResponse(429, {"Retry-After": "7"}), FakeResponse(200)]}
+    answers["b"] = [FakeResponse(200)]
+    b_waiting = threading.Event()
+    client, session, fake_time = make_client([], min_interval=1.0)
+    sent: Dict[str, List[float]] = {"a": [], "b": []}
+
+    def get(url: str, **kwargs: Any) -> Any:
+        name = threading.current_thread().name
+        if name == "a" and not sent["a"]:
+            assert b_waiting.wait(5)  # the 429 arrives while b waits its turn
+        sent[name].append(fake_time.now)
+        return answers[name].pop(0)
+
+    def sleep(seconds: float) -> None:
+        if threading.current_thread().name == "b" and not b_waiting.is_set():
+            b_waiting.set()
+            threading.Event().wait(0.2)  # a gets its 429 meanwhile
+        fake_time.sleep(seconds)
+
+    session.get, client.sleep = get, sleep  # type: ignore[method-assign]
+    a = threading.Thread(target=client.get, args=("https://x",), name="a")
+    a.start()
+    while not client._last_request:  # a has claimed its slot
+        threading.Event().wait(0.001)
+    b = threading.Thread(target=client.get, args=("https://x",), name="b")
+    b.start()
+    a.join()
+    b.join()
+    assert sent["a"][0] == 1000.0
+    assert sent["b"] == [pytest.approx(1007.0)]  # not 1001: Retry-After held
+    assert sent["a"][1] >= sent["b"][0] + 1.0
+
+
 def test_429_honours_retry_after_then_succeeds() -> None:
     """Retry-After (seconds) is used instead of the computed backoff."""
     client, session, fake_time = make_client(
