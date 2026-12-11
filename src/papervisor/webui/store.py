@@ -23,6 +23,7 @@ from ..corpus.decisions import (
 from ..corpus.prisma import compute_prisma, write_prisma
 from ..corpus.screening import FULL_TEXT, STAGES, current_decisions, furthest
 from ..dedupe.corpus import CORPUS_JSONL, corpus_lock, read_jsonl
+from ..fulltext.files import resolve_inside
 from ..protocol.loader import load_protocol
 from ..protocol.model import Protocol
 
@@ -164,14 +165,17 @@ class ReviewStore:
         return result
 
 
-def stages_open(record: Dict[str, Any]) -> List[str]:
-    """Stages a decision can be made at: full text once the text is there."""
+def stages_open(record: Dict[str, Any], out_dir: Path) -> List[str]:
+    """Stages a decision can be made at: full text once its PDF is there.
+
+    The PDF must be in the review's full-text folder, not only named in the
+    corpus: a path to a file since removed opens nothing.
+    """
+    has_pdf = resolve_inside(out_dir, record.get("fulltext_path")) is not None
     return [
         stage
         for stage in STAGES
-        if stage != FULL_TEXT
-        or record.get("fulltext_path")
-        or FULL_TEXT in current_decisions(record)
+        if stage != FULL_TEXT or has_pdf or FULL_TEXT in current_decisions(record)
     ]
 
 

@@ -43,6 +43,7 @@ from ..corpus.screening import (
     current_decisions,
 )
 from ..fulltext.fetch import MAX_PDF_BYTES
+from ..fulltext.files import resolve_inside
 from ..fulltext.runner import Retriever
 from .forms import form_token, require_token
 from .fulltext_routes import register_fulltext_routes
@@ -165,7 +166,9 @@ def create_app(
             record=found,
             decisions=current_decisions(found),
             history=list(reversed(found.get("screening_history") or [])),
-            stages=stages_open(found),
+            stages=stages_open(found, store.out_dir),
+            has_pdf=resolve_inside(store.out_dir, found.get("fulltext_path")),
+            has_text=resolve_inside(store.out_dir, found.get("fulltext_text_path")),
             all_stages=STAGES,
             choices=DECISIONS,
             next_record=next_record,
@@ -180,7 +183,7 @@ def create_app(
         if found is None:
             abort(404, f"No record {record_id!r} in the corpus.")
         stage = request.form.get("stage", "")
-        if stage not in stages_open(found):
+        if stage not in stages_open(found, store.out_dir):
             abort(400, f"No decision can be made at stage {stage!r} yet.")
         decision = Decision(
             record_id=found["record_id"],

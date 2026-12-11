@@ -1,5 +1,6 @@
 """HTTP access for connectors: spacing between requests, retries, backoff."""
 
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -105,6 +106,9 @@ class PoliteClient:
     _last_request: Optional[float] = field(default=None, init=False, repr=False)
     _not_before: float = field(default=float("-inf"), init=False, repr=False)
     _blocked_until: float = field(default=float("-inf"), init=False, repr=False)
+    _turn: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False
+    )
 
     def get(
         self,
@@ -159,15 +163,20 @@ class PoliteClient:
             )
 
     def _wait_for_slot(self) -> None:
-        """Sleep until the next request is allowed, then claim the slot."""
-        now = self.clock()
-        target = self._not_before
-        if self._last_request is not None:
-            target = max(target, self._last_request + self.min_interval)
-        if target > now:
-            self.sleep(target - now)
+        """Sleep until the next request is allowed, then claim the slot.
+
+        Threads sharing a client (the web UI's lookups) wait their turn under
+        a lock, so two never claim the same slot.
+        """
+        with self._turn:
             now = self.clock()
-        self._last_request = now
+            target = self._not_before
+            if self._last_request is not None:
+                target = max(target, self._last_request + self.min_interval)
+            if target > now:
+                self.sleep(target - now)
+                now = self.clock()
+            self._last_request = now
 
     def _back_off(self, attempt: int, headers: Optional[Mapping[str, str]]) -> None:
         """Set the earliest time of the next request after a failed attempt."""

@@ -218,12 +218,20 @@ def test_bad_posts_change_nothing(tmp_path: Path) -> None:
 
 
 def test_full_text_opens_once_the_text_is_there(tmp_path: Path) -> None:
-    """The full-text form appears once the record has its full text."""
+    """The full-text form appears once the record's PDF is on disk."""
     with_text = record(2, fulltext_path="fulltext/2.pdf", fulltext_status="extracted")
-    client, out = app_for(tmp_path, [record(1), with_text])
+    gone = record(3, fulltext_path="fulltext/3.pdf", fulltext_status="extracted")
+    client, out = app_for(tmp_path, [record(1), with_text, gone])
+    (out / "fulltext").mkdir()
+    (out / "fulltext" / "2.pdf").write_bytes(b"%PDF-1.4")
     without = client.get("/record?id=doi:10.1000/1").get_data(True)
     assert without.count('name="stage"') == 1
     assert "open once the record" in without
+    assert "Open the PDF" in client.get("/record?id=doi:10.1000/2").get_data(True)
+    removed = client.get("/record?id=doi:10.1000/3").get_data(True)
+    assert removed.count('name="stage"') == 1 and "Open the PDF" not in removed
+    refused = decide(client, "doi:10.1000/3", "include", stage="full_text")
+    assert refused.status_code == 400
     response = decide(client, "doi:10.1000/2", "include", stage="full_text")
     assert response.status_code == 302
     saved = read_corpus(out)["doi:10.1000/2"]

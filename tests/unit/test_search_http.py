@@ -78,6 +78,41 @@ def test_requests_are_spaced_by_min_interval() -> None:
     assert session.calls[0]["headers"]["User-Agent"] == USER_AGENT
 
 
+def test_threads_sharing_a_client_take_turns() -> None:
+    """The web UI's lookups share clients: none is sent while another waits."""
+    import threading
+
+    client, session, fake_time = make_client(
+        [FakeResponse(200) for _ in range(3)], min_interval=1.0
+    )
+    client.get("https://x")  # the slot before: both threads must wait
+    a_waiting, b_sent = threading.Event(), threading.Event()
+    overlapped: List[bool] = []
+    send = session.get
+
+    def get(url: str, **kwargs: Any) -> Any:
+        if threading.current_thread().name == "b":
+            b_sent.set()
+        return send(url, **kwargs)
+
+    def sleep(seconds: float) -> None:
+        if threading.current_thread().name == "a":
+            a_waiting.set()
+            overlapped.append(b_sent.wait(0.3))  # did b go out meanwhile?
+        fake_time.sleep(seconds)
+
+    session.get, client.sleep = get, sleep  # type: ignore[method-assign]
+    a = threading.Thread(target=client.get, args=("https://x",), name="a")
+    b = threading.Thread(target=client.get, args=("https://x",), name="b")
+    a.start()
+    assert a_waiting.wait(5)
+    b.start()
+    a.join()
+    b.join()
+    assert overlapped == [False] and len(session.calls) == 3
+    assert fake_time.sleeps == [pytest.approx(1.0), pytest.approx(1.0)]
+
+
 def test_429_honours_retry_after_then_succeeds() -> None:
     """Retry-After (seconds) is used instead of the computed backoff."""
     client, session, fake_time = make_client(
