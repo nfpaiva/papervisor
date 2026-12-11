@@ -1,8 +1,9 @@
 """Downloading a PDF, and extracting its text.
 
 A download is accepted only if the body starts like a PDF (``%PDF-``,
-after any leading whitespace) and stays under ``MAX_PDF_BYTES``; landing
-pages, login walls and oversized files are refused with a reason.
+after any leading whitespace), stays under ``MAX_PDF_BYTES`` and arrives
+within ``MAX_DOWNLOAD_SECONDS``; landing pages, login walls, oversized files
+and downloads that drag on are refused with a reason.
 """
 
 import threading
@@ -16,7 +17,8 @@ import requests
 from .. import __version__
 
 MAX_PDF_BYTES = 100 * 1024 * 1024
-TIMEOUT_SECONDS = 30
+TIMEOUT_SECONDS = 30  # to connect, and between two pieces of the body
+MAX_DOWNLOAD_SECONDS = 120  # the whole body: a server sending a trickle stops
 CHUNK = 64 * 1024
 HEADERS = {
     "User-Agent": f"papervisor/{__version__}",
@@ -40,6 +42,7 @@ class Fetcher:
     session: Any = field(default_factory=requests.Session)
     min_interval: float = 1.0
     max_bytes: int = MAX_PDF_BYTES
+    max_seconds: float = MAX_DOWNLOAD_SECONDS
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
     _last: Optional[float] = field(default=None, init=False, repr=False)
@@ -48,8 +51,13 @@ class Fetcher:
     )
 
     def pdf(self, url: str) -> bytes:
-        """The PDF at ``url``; raise NotAPDF or requests.RequestException."""
+        """The PDF at ``url``; raise NotAPDF or requests.RequestException.
+
+        The time limit is checked as each piece arrives, so a download ends
+        at most ``TIMEOUT_SECONDS`` after ``max_seconds`` have passed.
+        """
         self._wait()
+        started = self.clock()
         with self.session.get(
             url, headers=HEADERS, timeout=TIMEOUT_SECONDS, stream=True
         ) as response:
@@ -60,6 +68,8 @@ class Fetcher:
                 size += len(chunk)
                 if size > self.max_bytes:
                     raise NotAPDF(f"larger than {self.max_bytes // 2**20} MB")
+                if self.clock() - started > self.max_seconds:
+                    raise NotAPDF(f"took longer than {self.max_seconds:.0f} s")
                 chunks.append(chunk)
         content = b"".join(chunks)
         if not looks_like_pdf(content):

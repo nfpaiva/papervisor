@@ -317,17 +317,39 @@ def test_fetch_accepts_only_pdfs_under_the_size_cap() -> None:
         get.pdf("https://a.example/big")
 
 
+def test_a_download_that_drags_on_is_stopped() -> None:
+    """A server trickling bytes cannot hold a run or a browser tab for ever."""
+    ticks = iter(range(0, 10_000, 50))  # each look at the clock: 50 s later
+    slow = PDF + b"0" * (5 * 64 * 1024)
+    web = FakeWeb({"https://slow.example/a.pdf": (slow, 200, "application/pdf")})
+    get = Fetcher(session=web, min_interval=0, clock=lambda: float(next(ticks)))
+    with pytest.raises(NotAPDF, match="took longer than 120 s"):
+        get.pdf("https://slow.example/a.pdf")
+    assert (
+        fetcher(FakeWeb({"https://a.example/ok": (slow, 200, "")})).pdf(
+            "https://a.example/ok"
+        )
+        == slow
+    )  # the real clock: the same file in time is fine
+
+
 def test_fetches_are_spaced() -> None:
     """Two downloads in a row wait for the interval."""
     waits: List[float] = []
-    clock = iter([0.0, 0.0, 0.4, 1.0])
+    now = [0.0]
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        now[0] += seconds
+
     get = Fetcher(
         session=FakeWeb({"https://a.example/ok": (PDF, 200, "")}),
         min_interval=1.0,
-        sleep=waits.append,
-        clock=lambda: next(clock),
+        sleep=sleep,
+        clock=lambda: now[0],
     )
     get.pdf("https://a.example/ok")
+    now[0] += 0.4
     get.pdf("https://a.example/ok")
     assert waits == [pytest.approx(0.6)]
 

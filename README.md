@@ -204,7 +204,7 @@ Each PDF goes to `{out}/fulltext/`, named after its `record_id`, with its text n
 3. by DOI: OpenAlex, Semantic Scholar, and Unpaywall (only if `PAPERVISOR_CONTACT_EMAIL` is set, since Unpaywall asks for a real address);
 4. the record's own page.
 
-A download counts only if it really is a PDF (under 100 MB).
+A download counts only if it really is a PDF (under 100 MB, arriving within 2 minutes).
 
 | Option | |
 |---|---|
