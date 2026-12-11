@@ -7,6 +7,7 @@ or other commands for more than a write.
 """
 
 import os
+import shutil
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -223,7 +224,12 @@ class Retriever:
 
 
 class _Swap:
-    """Replaces published files, keeping the old ones until it is safe."""
+    """Replaces published files, keeping the old ones until it is safe.
+
+    A published file is never missing while it is replaced: the old one is
+    kept by a second name (a hard link, or a copy) and the new one renamed
+    over it in one step, so the web UI can serve it at any moment.
+    """
 
     def __init__(self, out_dir: Path) -> None:
         """Work in ``out_dir``'s full-text folder."""
@@ -232,19 +238,20 @@ class _Swap:
         self.kept: List[Tuple[Path, Path]] = []  # (old file moved aside, its place)
 
     def put(self, new: Optional[Path], relpath: str) -> None:
-        """Move what is at ``relpath`` aside, then ``new`` (if any) there."""
+        """Keep what is at ``relpath``, then put ``new`` there (or remove it)."""
         target = self.out_dir / relpath
         if target.exists():
-            aside = staging_file(self.out_dir, target.suffix)
-            os.replace(target, aside)
-            self.kept.append((aside, target))
+            self.kept.append((_keep(target, self.out_dir), target))
         if new is not None:
             os.replace(new, target)
             self.placed.append(target)
+        else:
+            target.unlink(missing_ok=True)  # e.g. a scan's PDF has no text
 
     def undo(self) -> None:
-        """Remove what was put in and move the old files back."""
-        _remove(*self.placed)
+        """Put the old files back (over the new ones) and remove the rest."""
+        restored = {target for _, target in self.kept}
+        _remove(*(path for path in self.placed if path not in restored))
         for aside, target in self.kept:
             os.replace(aside, target)
         self.placed, self.kept = [], []
@@ -252,6 +259,17 @@ class _Swap:
     def forget(self) -> None:
         """Drop the old files once the new ones are in the corpus."""
         _remove(*(aside for aside, _ in self.kept))
+
+
+def _keep(path: Path, out_dir: Path) -> Path:
+    """A second name for ``path``'s current file: a hard link, or a copy."""
+    kept = staging_file(out_dir, path.suffix)
+    kept.unlink()
+    try:
+        os.link(path, kept)
+    except OSError:  # a file system without hard links
+        shutil.copy2(path, kept)
+    return kept
 
 
 def _remove(*paths: Optional[Path]) -> None:

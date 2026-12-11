@@ -3,6 +3,7 @@
 import argparse
 import io
 import json
+import os
 import sys
 import threading
 import time
@@ -518,6 +519,33 @@ def test_a_failed_save_puts_the_earlier_pdf_and_text_back(
     assert not list((out / "fulltext").glob(".staged-*"))
 
 
+def test_a_pdf_being_replaced_can_always_be_read(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """The web UI never finds the published PDF or text missing mid-save."""
+    item = record(1)
+    _, out = write_review(tmp_path, [item])
+    get = retriever(out, FakeWeb())
+    get.from_upload(item, PDF)
+    saved = corpus(out)["doi:10.1000/1"]
+    published = [out / saved["fulltext_path"], out / saved["fulltext_text_path"]]
+    seen: List[bool] = []
+    real_replace = os.replace
+
+    def watched(src: Any, dst: Any) -> None:
+        seen.append(all(path.exists() for path in published))
+        real_replace(src, dst)
+        seen.append(all(path.exists() for path in published))
+
+    monkeypatch.setattr(os, "replace", watched)
+    other = make_pdf("Workforce scheduling for contact centres")
+    assert get.from_upload(item, other).status == EXTRACTED
+    assert seen and all(seen)
+    assert published[0].read_bytes() == other
+    assert "Workforce" in published[1].read_text()
+    assert not list((out / "fulltext").glob(".staged-*"))
+
+
 def test_an_upload_over_the_size_cap_is_refused(tmp_path: Path) -> None:
     """Uploads have the same cap as downloads."""
     item = record(1)
@@ -527,6 +555,24 @@ def test_an_upload_over_the_size_cap_is_refused(tmp_path: Path) -> None:
     with pytest.raises(FulltextError, match="larger than"):
         get.from_upload(item, PDF)
     assert "fulltext_status" not in corpus(out)["doi:10.1000/1"]
+
+
+def test_lookup_notes_hide_keys_and_contact_even_url_encoded() -> None:
+    """An error that echoes the request URL does not reveal what was sent."""
+    echoed = "HTTP 500 for https://api.example/x?email=me%40x.org&api_key=k%2Bey%2F1"
+    apis = FakeApis(
+        {
+            "https://api.openalex.org/": SearchError(echoed),
+            "https://api.semanticscholar.org/": SearchError("key k+ey/1 refused"),
+        }
+    )
+    env = {"OPENALEX_API_KEY": "k+ey/1", "PAPERVISOR_CONTACT_EMAIL": "me@x.org"}
+    locator = Locator(env, apis)
+    list(locator.candidates(record(1)))
+    notes = " ".join(locator.notes)
+    assert "OpenAlex" in notes and "Semantic Scholar" in notes
+    for secret in ("me%40x.org", "me@x.org", "k%2Bey%2F1", "k+ey/1"):
+        assert secret not in notes
 
 
 def test_each_lookup_service_has_its_own_client() -> None:

@@ -16,7 +16,7 @@ environment, as for ``papervisor search``.
 from typing import Any, Dict, Iterator, List, Mapping, Optional
 from urllib.parse import quote, urlsplit, urlunsplit
 
-from ..search.http import PoliteClient, SearchError
+from ..search.http import PoliteClient, SearchError, env_secrets, redact
 from ..search.semantic_scholar import auth_headers
 from ..search.base import SearchContext
 
@@ -44,6 +44,7 @@ class Locator:
         the others. ``client``, if given, serves all of them (for tests).
         """
         self.env = env
+        self.secrets = env_secrets(env)  # also as URL-encoded
         self.clients = {
             name: client or PoliteClient(min_interval=1.0, max_retries=2)
             for name in SERVICES
@@ -120,7 +121,8 @@ class Locator:
                 return {}
             data = response.json()
         except (SearchError, ValueError) as exc:
-            self.notes.append(f"{name}: {exc}")
+            # errors may echo the request URL, with the key or contact encoded
+            self.notes.append(redact(f"{name}: {exc}", self.secrets))
             return {}
         return data if isinstance(data, dict) else {}
 
