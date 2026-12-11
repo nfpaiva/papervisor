@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Optional, Tuple
 
 import requests
+from urllib3.exceptions import HTTPError as StreamError
 
 from .. import __version__
 
@@ -43,6 +44,7 @@ class Fetcher:
     min_interval: float = 1.0
     max_bytes: int = MAX_PDF_BYTES
     max_seconds: float = MAX_DOWNLOAD_SECONDS
+    timeout: float = TIMEOUT_SECONDS
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
     _last: Optional[float] = field(default=None, init=False, repr=False)
@@ -54,13 +56,13 @@ class Fetcher:
         """The PDF at ``url``; raise NotAPDF or requests.RequestException.
 
         The time limit is checked after every read of the socket, and a read
-        waits at most ``TIMEOUT_SECONDS``: however slowly a server sends,
-        the download ends at most that long after ``max_seconds``.
+        waits at most ``timeout``: however slowly a server sends, the
+        download ends at most that long after ``max_seconds``.
         """
         self._wait()
         started = self.clock()
         with self.session.get(
-            url, headers=HEADERS, timeout=TIMEOUT_SECONDS, stream=True
+            url, headers=HEADERS, timeout=self.timeout, stream=True
         ) as response:
             if response.status_code != 200:
                 raise NotAPDF(f"HTTP {response.status_code}")
@@ -103,7 +105,12 @@ def _arriving(response: Any) -> Iterator[bytes]:
         yield from response.iter_content(CHUNK)
         return
     while True:
-        piece = read1(CHUNK, decode_content=True)
+        try:
+            piece = read1(CHUNK, decode_content=True)
+        except (StreamError, OSError) as exc:  # requests would have wrapped these
+            # e.g. ReadTimeoutError, or ProtocolError for a body cut short;
+            # only the type: urllib3's messages can name the host and port
+            raise NotAPDF(f"the download broke off ({type(exc).__name__})") from None
         if not piece:
             return
         yield piece

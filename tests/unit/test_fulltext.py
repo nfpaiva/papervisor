@@ -417,6 +417,34 @@ def test_a_real_download_arrives_whole(framing: str) -> None:
         assert local_fetcher().pdf(server.url) == body
 
 
+@pytest.mark.parametrize("fault", ["cut short", "bad chunk", "stalls"])
+def test_a_broken_download_is_a_failed_link(fault: str) -> None:
+    """Errors reading the body end this link only, so the next is tried."""
+
+    def send(handler: Any) -> None:
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/pdf")
+        if fault == "bad chunk":
+            handler.send_header("Transfer-Encoding", "chunked")
+            handler.end_headers()
+            handler.wfile.write(b"%x\r\n%s\r\nnot-a-length\r\n" % (len(PDF), PDF))
+        elif fault == "cut short":
+            handler.send_header("Content-Length", str(len(PDF) + 10_000))
+            handler.end_headers()
+            handler.wfile.write(PDF)  # then the connection closes
+        else:
+            handler.send_header("Content-Length", str(len(PDF) + 10_000))
+            handler.end_headers()
+            handler.wfile.write(PDF)
+            handler.wfile.flush()
+            time.sleep(2)  # longer than the read timeout
+        handler.close_connection = True
+
+    with LocalServer(send) as server:
+        with pytest.raises(NotAPDF, match=r"the download broke off \(\w+\)"):
+            local_fetcher(timeout=0.3).pdf(server.url)
+
+
 def test_fetches_are_spaced() -> None:
     """Two downloads in a row wait for the interval."""
     waits: List[float] = []
