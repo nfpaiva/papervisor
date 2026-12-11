@@ -10,7 +10,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional, Tuple
+from typing import Any, Callable, Iterator, Optional, Tuple
 
 import requests
 
@@ -53,8 +53,9 @@ class Fetcher:
     def pdf(self, url: str) -> bytes:
         """The PDF at ``url``; raise NotAPDF or requests.RequestException.
 
-        The time limit is checked as each piece arrives, so a download ends
-        at most ``TIMEOUT_SECONDS`` after ``max_seconds`` have passed.
+        The time limit is checked after every read of the socket, and a read
+        waits at most ``TIMEOUT_SECONDS``: however slowly a server sends,
+        the download ends at most that long after ``max_seconds``.
         """
         self._wait()
         started = self.clock()
@@ -64,7 +65,7 @@ class Fetcher:
             if response.status_code != 200:
                 raise NotAPDF(f"HTTP {response.status_code}")
             chunks, size = [], 0
-            for chunk in response.iter_content(CHUNK):
+            for chunk in _arriving(response):
                 size += len(chunk)
                 if size > self.max_bytes:
                     raise NotAPDF(f"larger than {self.max_bytes // 2**20} MB")
@@ -88,6 +89,24 @@ class Fetcher:
             if self._last is not None and now - self._last < self.min_interval:
                 self.sleep(self.min_interval - (now - self._last))
             self._last = self.clock()
+
+
+def _arriving(response: Any) -> Iterator[bytes]:
+    """The body in the pieces it arrives in, without waiting to fill one.
+
+    ``iter_content`` reads until it has a whole ``CHUNK``, which a server
+    sending a byte now and then can take days to give; urllib3's ``read1``
+    returns whatever one read of the socket brought.
+    """
+    read1 = getattr(getattr(response, "raw", None), "read1", None)
+    if read1 is None:  # urllib3 before 2.3: whole chunks only
+        yield from response.iter_content(CHUNK)
+        return
+    while True:
+        piece = read1(CHUNK, decode_content=True)
+        if not piece:
+            return
+        yield piece
 
 
 def extract_text(pdf: Path) -> Tuple[str, int]:

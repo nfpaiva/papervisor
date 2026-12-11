@@ -333,6 +333,90 @@ def test_a_download_that_drags_on_is_stopped() -> None:
     )  # the real clock: the same file in time is fine
 
 
+class LocalServer:
+    """A real HTTP server on localhost, sending a body in a chosen way."""
+
+    def __init__(self, send: Any) -> None:
+        import http.server
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802 (the stdlib's name)
+                try:
+                    send(self)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # the client stopped reading
+
+            def log_message(self, *_: Any) -> None:
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/a.pdf"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def __enter__(self) -> "LocalServer":
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def local_fetcher(**kwargs: Any) -> Fetcher:
+    """A fetcher with a real session that ignores proxy settings."""
+    session = requests.Session()
+    session.trust_env = False
+    return Fetcher(session=session, min_interval=0, **kwargs)
+
+
+def test_a_trickling_server_is_stopped_without_waiting_for_a_whole_chunk() -> None:
+    """A byte now and then (never 30 s apart) cannot outlast the limit."""
+
+    def trickle(handler: Any) -> None:
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/pdf")
+        handler.end_headers()
+        handler.wfile.write(b"%PDF-1.4\n")
+        for _ in range(100):  # 5 s in all, far less than one 64 KiB chunk
+            handler.wfile.write(b"0")
+            handler.wfile.flush()
+            time.sleep(0.05)
+
+    with LocalServer(trickle) as server:
+        started = time.monotonic()
+        with pytest.raises(NotAPDF, match="took longer than"):
+            local_fetcher(max_seconds=0.5).pdf(server.url)
+        assert time.monotonic() - started < 2.5
+
+
+@pytest.mark.parametrize("framing", ["length", "chunked", "gzip"])
+def test_a_real_download_arrives_whole(framing: str) -> None:
+    """Reading as the body arrives keeps every byte, however it is framed."""
+    import gzip
+
+    body = PDF + b"%" * (200 * 1024)
+
+    def send(handler: Any) -> None:
+        payload = gzip.compress(body) if framing == "gzip" else body
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/pdf")
+        if framing == "gzip":
+            handler.send_header("Content-Encoding", "gzip")
+        if framing == "chunked":
+            handler.send_header("Transfer-Encoding", "chunked")
+            handler.end_headers()
+            for start in range(0, len(payload), 50_000):
+                piece = payload[start : start + 50_000]
+                handler.wfile.write(b"%x\r\n%s\r\n" % (len(piece), piece))
+            handler.wfile.write(b"0\r\n\r\n")
+            return
+        handler.send_header("Content-Length", str(len(payload)))
+        handler.end_headers()
+        handler.wfile.write(payload)
+
+    with LocalServer(send) as server:
+        assert local_fetcher().pdf(server.url) == body
+
+
 def test_fetches_are_spaced() -> None:
     """Two downloads in a row wait for the interval."""
     waits: List[float] = []
