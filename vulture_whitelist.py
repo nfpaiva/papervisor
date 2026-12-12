@@ -370,3 +370,7 @@ _.fulltext_pdf  # noqa: F821
 _.fulltext_text  # noqa: F821
 _.fulltext_fetch  # noqa: F821
 _.fulltext_upload  # noqa: F821
+
+# --- src/papervisor/migrate/runner.py ---
+# MigrationReport fields are written to migration_report.json through asdict.
+_.migrated_at  # noqa: F821
