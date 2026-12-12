@@ -1,0 +1,289 @@
+"""Migrating an old project into a review folder, once.
+
+The old project is copied whole into ``{out}/legacy`` (the backup, and the
+source of everything below) and never changed. Then, in ``--out``:
+
+1. ``protocol.yaml`` is written from the old ``search_queries.yaml``, its
+   Publish or Perish exports read from ``legacy/results``;
+2. the search and dedupe steps build ``corpus.jsonl`` from those exports,
+   as for any review, so each old paper gets a ``record_id`` (duplicates
+   the old UI kept apart become one record);
+3. each old paper is found in the corpus by the id its own row gives;
+4. its PDFs (a person's upload first) are taken through the full-text
+   upload path, so the text is extracted again and the record's
+   ``fulltext_*`` fields are set;
+5. old screening actions, set after reading the full text, are imported as
+   full-text decisions through the import-decisions path.
+
+``migration_report.json`` lists what was migrated and what was not.
+"""
+
+import json
+import shutil
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import yaml
+
+from ..corpus.decisions import (
+    Defaults,
+    DecisionsError,
+    apply_decisions,
+    load_corpus,
+    record_index,
+    write_import,
+)
+from ..corpus.prisma import write_prisma
+from ..corpus.screening import FULL_TEXT
+from ..dedupe.corpus import corpus_lock
+from ..dedupe.matching import Item
+from ..dedupe.runner import run_dedupe
+from ..fulltext.files import FulltextError
+from ..fulltext.runner import Retriever
+from ..protocol.loader import load_protocol
+from ..protocol.model import Protocol
+from ..search import default_connector
+from ..search.runner import STATUS_OK, run_search
+from .legacy_project import SEARCH_QUERIES, LegacyProject, OldPaper
+
+LEGACY_DIR = "legacy"
+PROTOCOL_FILE = "protocol.yaml"
+REPORT_FILE = "migration_report.json"
+SOURCE = "migration"
+
+
+class MigrationError(ValueError):
+    """The migration cannot start; nothing was written."""
+
+
+@dataclass
+class MigrationReport:
+    """What a migration did, written as ``migration_report.json``."""
+
+    project: str
+    out: str
+    migrated_at: str
+    protocol: str = PROTOCOL_FILE
+    results_files_found: List[str] = field(default_factory=list)
+    failed_queries: List[Dict[str, str]] = field(default_factory=list)
+    old_papers: int = 0
+    records: int = 0
+    papers: Dict[str, str] = field(default_factory=dict)  # paper_id -> record_id
+    unmatched: List[Dict[str, str]] = field(default_factory=list)
+    pdfs_migrated: List[Dict[str, str]] = field(default_factory=list)
+    pdfs_refused: List[Dict[str, str]] = field(default_factory=list)
+    pdfs_not_migrated: List[Dict[str, str]] = field(default_factory=list)
+    decisions_migrated: int = 0
+    decision_problems: List[str] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, Any]:
+        """The report as JSON-ready data."""
+        return asdict(self)
+
+
+def migrate(
+    project_dir: Path, out_dir: Path, now: Optional[datetime] = None
+) -> MigrationReport:
+    """Migrate the old project at ``project_dir`` into ``out_dir``.
+
+    Raises MigrationError, before writing anything, if ``project_dir`` is
+    not an old project or ``out_dir`` is not empty: a migration runs once.
+    """
+    project_dir, out_dir = Path(project_dir), Path(out_dir)
+    when = now or datetime.now(timezone.utc)
+    try:
+        LegacyProject.read(project_dir)  # check before copying anything
+    except ValueError as exc:  # also a malformed CSV or status file
+        raise MigrationError(str(exc)) from exc
+    if out_dir.exists() and any(out_dir.iterdir()):
+        raise MigrationError(f"{out_dir} is not empty: migrate into a new folder")
+    report = MigrationReport(str(project_dir), str(out_dir), when.isoformat())
+    legacy_dir = out_dir / LEGACY_DIR
+    shutil.copytree(project_dir, legacy_dir)
+    old = LegacyProject.read(legacy_dir)
+    protocol = _write_protocol(project_dir, legacy_dir, out_dir, report)
+    _search_and_dedupe(protocol, out_dir, report, when)
+    by_record = _match(old, out_dir, report)
+    _migrate_pdfs(old, by_record, protocol.id, out_dir, report, when)
+    _migrate_decisions(old, by_record, protocol.id, out_dir, report, when)
+    (out_dir / REPORT_FILE).write_text(
+        json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return report
+
+
+def _write_protocol(
+    project_dir: Path, legacy_dir: Path, out_dir: Path, report: MigrationReport
+) -> Protocol:
+    """Write ``protocol.yaml`` from the old queries; return it as loaded.
+
+    The old file is read from the project itself, so a missing project id
+    still defaults to the project's folder name. A query without its
+    ``results_file`` takes ``results/{id}.csv`` if the project has it.
+    """
+    legacy = load_protocol(project_dir / SEARCH_QUERIES)
+    queries: Dict[str, Any] = {}
+    for query_id, query in legacy.queries.items():
+        pop_csv = query.pop_csv
+        if pop_csv is None and (legacy_dir / "results" / f"{query_id}.csv").is_file():
+            pop_csv = f"results/{query_id}.csv"
+            report.results_files_found.append(query_id)
+        spec: Dict[str, Any] = {"raw": dict(query.raw)}
+        if query.title:
+            spec["title"] = query.title
+        if query.max_results:
+            spec["max_results"] = query.max_results
+        if pop_csv:
+            spec["pop_csv"] = f"{LEGACY_DIR}/{pop_csv}"
+        queries[query_id] = spec
+    data = {
+        "id": legacy.id,
+        "version": legacy.version,
+        "title": legacy.title,
+        "sources": list(legacy.sources),
+        "language": legacy.language,
+        "queries": queries,
+    }
+    path = out_dir / PROTOCOL_FILE
+    header = (
+        f"# Migrated by 'papervisor migrate' from {project_dir / SEARCH_QUERIES}.\n"
+        "# The searches were run by hand in Publish or Perish; their exports\n"
+        f"# are kept in {LEGACY_DIR}/results.\n"
+    )
+    body = yaml.safe_dump(
+        {key: value for key, value in data.items() if value is not None},
+        sort_keys=False,
+        allow_unicode=True,
+    )
+    path.write_text(header + body, encoding="utf-8")
+    return load_protocol(path)
+
+
+def _search_and_dedupe(
+    protocol: Protocol, out_dir: Path, report: MigrationReport, when: datetime
+) -> None:
+    """Build the corpus from the old exports, as 'search' and 'dedupe' do."""
+    result = run_search(
+        protocol, out_dir / PROTOCOL_FILE, out_dir, default_connector, env={}, now=when
+    )
+    report.failed_queries = [  # an export missing, or one that could not be read
+        {"query_id": outcome.query.query_id, "error": outcome.error or outcome.status}
+        for outcome in result.outcomes
+        if outcome.status != STATUS_OK
+    ]
+    report.records = len(run_dedupe(protocol.id, out_dir, now=when).records)
+
+
+def _match(
+    old: LegacyProject, out_dir: Path, report: MigrationReport
+) -> Dict[str, List[OldPaper]]:
+    """Find each old paper's record; return the old papers by record_id.
+
+    A paper is found by the id its own row gives (its DOI, or its title and
+    year), which names the record it was merged into, or one of its aliases.
+    """
+    records = load_corpus(out_dir)
+    index = record_index(records)
+    report.old_papers = len(old.papers)
+    by_record: Dict[str, List[OldPaper]] = {}
+    for paper in old.papers.values():
+        computed = Item(paper.record).computed_id
+        position = index.get(computed) if computed else None
+        if position is None:
+            report.unmatched.append(
+                {"paper_id": paper.paper_id, "title": paper.record.get("title") or ""}
+            )
+            continue
+        record_id = records[position]["record_id"]
+        report.papers[paper.paper_id] = record_id
+        by_record.setdefault(record_id, []).append(paper)
+    return by_record
+
+
+def _migrate_pdfs(
+    old: LegacyProject,
+    by_record: Dict[str, List[OldPaper]],
+    protocol_id: str,
+    out_dir: Path,
+    report: MigrationReport,
+    when: datetime,
+) -> None:
+    """Give each record the first usable PDF of its old papers."""
+    retriever = Retriever(out_dir, protocol_id, {}, now=lambda: when)
+    for record_id, papers in by_record.items():
+        files = [name for paper in papers for name in paper.files]
+        for name in files:
+            source = f"{LEGACY_DIR}/{name}"
+            try:
+                content = (old.path / name).read_bytes()
+                retriever.from_upload({"record_id": record_id}, content, source)
+            except (FulltextError, OSError) as exc:
+                report.pdfs_refused.append({"file": source, "reason": str(exc)})
+                continue
+            report.pdfs_migrated.append({"record_id": record_id, "file": source})
+            break
+    for paper in old.papers.values():
+        if paper.paper_id not in report.papers:
+            for name in paper.files:
+                report.pdfs_not_migrated.append(
+                    {
+                        "file": f"{LEGACY_DIR}/{name}",
+                        "reason": "its paper was not found",
+                    }
+                )
+    for name in old.unnumbered:
+        report.pdfs_not_migrated.append(
+            {"file": f"{LEGACY_DIR}/{name}", "reason": "no paper number in its name"}
+        )
+
+
+def _migrate_decisions(
+    old: LegacyProject,
+    by_record: Dict[str, List[OldPaper]],
+    protocol_id: str,
+    out_dir: Path,
+    report: MigrationReport,
+    when: datetime,
+) -> None:
+    """Import the old screening actions as full-text decisions."""
+    rows = []
+    for record_id, papers in by_record.items():
+        actions = {paper.action for paper in papers if paper.action}
+        if len(actions) > 1:
+            old_ids = ", ".join(paper.paper_id for paper in papers)
+            report.decision_problems.append(
+                f"{record_id}: old papers {old_ids} were both included and "
+                "excluded; decide it again in the web UI"
+            )
+        elif actions:
+            rows.append(
+                {
+                    "record_id": record_id,
+                    "screen_decision": actions.pop(),
+                    "screen_reason": "screening action in the old web UI",
+                    "human_override": True,
+                }
+            )
+    if not rows:
+        return
+    numbered = list(enumerate(rows, start=1))
+    with corpus_lock(out_dir):
+        records = load_corpus(out_dir)
+        try:
+            result = apply_decisions(
+                records,
+                numbered,
+                list(rows[0]),
+                SOURCE,
+                Defaults(stage=FULL_TEXT),
+                now=when,
+            )
+        except DecisionsError as exc:
+            report.decision_problems += exc.problems
+            return
+        write_import(out_dir, result)
+        write_prisma(out_dir, result.records, protocol_id, when)
+    report.decisions_migrated = len(result.applied)
