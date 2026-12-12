@@ -1,5 +1,6 @@
 """HTTP access for connectors: spacing between requests, retries, backoff."""
 
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -14,7 +15,7 @@ from .. import __version__
 
 USER_AGENT = f"papervisor/{__version__}"
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
-SECRET_PARAMS = frozenset({"api_key", "mailto"})
+SECRET_PARAMS = frozenset({"api_key", "mailto", "email"})  # email: Unpaywall
 SECRET_HEADERS = frozenset({"x-api-key", "authorization"})
 # A failed body may come in any of these; UTF-8 also covers ASCII and Latin-1
 # for the plain-ASCII keys and addresses sources use.
@@ -105,6 +106,12 @@ class PoliteClient:
     _last_request: Optional[float] = field(default=None, init=False, repr=False)
     _not_before: float = field(default=float("-inf"), init=False, repr=False)
     _blocked_until: float = field(default=float("-inf"), init=False, repr=False)
+    _turn: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False
+    )
+    _state: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False
+    )
 
     def get(
         self,
@@ -159,15 +166,24 @@ class PoliteClient:
             )
 
     def _wait_for_slot(self) -> None:
-        """Sleep until the next request is allowed, then claim the slot."""
-        now = self.clock()
-        target = self._not_before
-        if self._last_request is not None:
-            target = max(target, self._last_request + self.min_interval)
-        if target > now:
-            self.sleep(target - now)
-            now = self.clock()
-        self._last_request = now
+        """Sleep until the next request is allowed, then claim the slot.
+
+        Threads sharing a client (the web UI's lookups) wait their turn under
+        a lock, so two never claim the same slot. A wait is checked again on
+        waking: another thread's answer may have asked for a longer pause
+        (``Retry-After``) or blocked the client meanwhile.
+        """
+        with self._turn:
+            while True:
+                self._check_not_blocked()
+                now = self.clock()
+                target = self._not_before
+                if self._last_request is not None:
+                    target = max(target, self._last_request + self.min_interval)
+                if target <= now:
+                    break
+                self.sleep(target - now)
+            self._last_request = now
 
     def _back_off(self, attempt: int, headers: Optional[Mapping[str, str]]) -> None:
         """Set the earliest time of the next request after a failed attempt."""
@@ -175,14 +191,16 @@ class PoliteClient:
         if requested is None:
             delay = min(self.backoff * 2**attempt, self.max_backoff)
         elif requested > self.max_retry_after:
-            self._blocked_until = self.clock() + requested
+            with self._state:
+                self._blocked_until = max(self._blocked_until, self.clock() + requested)
             raise SearchError(
                 f"server asked to wait {requested:.0f} s before retrying "
                 "(usage limit reached?); try again later or set an API key"
             )
         else:
             delay = requested
-        self._not_before = max(self._not_before, self.clock() + delay)
+        with self._state:  # threads backing off at once keep the longest wait
+            self._not_before = max(self._not_before, self.clock() + delay)
 
     @staticmethod
     def _checked(response: Any, secrets: "frozenset[str]") -> Any:

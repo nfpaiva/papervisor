@@ -190,6 +190,34 @@ Each run is a `runs/{timestamp}/` folder like a search run: the raw responses, `
 - **Withheld lists:** Semantic Scholar has no reference lists for some publishers. Such an expansion is noted in the summary and in `run.json`; OpenAlex usually has the list.
 - **Errors:** as with `search`, a failed lookup or expansion is recorded, the run carries on, and the command exits with status 1.
 
+#### Full texts
+
+```bash
+# Download the PDFs of records included or borderline at title/abstract, and extract their text
+papervisor fulltext --protocol path/to/protocol.yaml --out ~/reviews/my_review --dry-run
+papervisor fulltext --protocol path/to/protocol.yaml --out ~/reviews/my_review
+```
+
+Each PDF goes to `{out}/fulltext/`, named after its `record_id`, with its text next to it (`.txt`). Links are tried cheapest first:
+1. the record's open-access link (for HAL, its `/document` too);
+2. arXiv;
+3. by DOI: OpenAlex, Semantic Scholar, and Unpaywall (only if `PAPERVISOR_CONTACT_EMAIL` is set, since Unpaywall asks for a real address);
+4. the record's own page.
+
+A download counts only if it really is a PDF (under 100 MB, arriving within 2 minutes).
+
+| Option | |
+|---|---|
+| `--select all` | Every record, not only those sought |
+| `--record ID` | Only this record (repeatable), even if it has a PDF already |
+| `--retry` | Also records whose PDF was not found last time |
+
+The record's fields say what happened:
+- **`fulltext_status`:** `extracted` (PDF and text), `retrieved` (a PDF without text, such as a scan), `not_found` (no link anywhere) or `not_retrieved` (links, but none gave a PDF). PRISMA counts the last two as "reports not retrieved".
+- **Other fields:** `fulltext_path` and `fulltext_text_path` (relative to `--out`), `fulltext_source` (the link, or `upload`), `fulltext_error` and `fulltext_at`.
+
+A record that already has a PDF keeps it if a new attempt finds none. When nothing is found, give a link or upload the file in the browser.
+
 #### Screening in the browser
 
 ```bash
@@ -202,6 +230,7 @@ One server shows one review, read from `corpus.jsonl` in `--out`; nothing about 
 - **Overview:** counts by current decision, and the PRISMA flow.
 - **Records:** every record, filtered by decision (to screen, included, excluded, borderline) and searched by title, author, venue or id.
 - **A record:** its metadata, abstract and links, its decision at each stage, and its history. Records are addressed by `record_id`; an old id from `aliases` leads to the current record.
+- **Full text:** its status, links to open the PDF and its text, and three ways to get it: find and download (as `papervisor fulltext`), download from a link you give, or upload a file.
 - **Deciding:** include, exclude or borderline, with an optional criterion and reason, at title/abstract, or at full text once the record has its full text (`fulltext_path`). By default the next record to screen opens after each decision.
 
 A decision made here goes through the same path as `import-decisions`: it is checked, kept in `screening_history` (source `web`), marked `human_override` with `--reviewer` as `screened_by`, and `prisma.json` is recomputed. Commands run while the server is up show at once. Commands that write the corpus and the web UI take turns through a lock file (`.corpus.lock`), so neither loses the other's changes. The server listens on this computer only, unless `--host` says otherwise. It also answers only requests addressed to this computer (`localhost`, `127.0.0.1`), to `--host`, or to names given with `--allow-host`, so a web page cannot reach it under another name (DNS rebinding).
