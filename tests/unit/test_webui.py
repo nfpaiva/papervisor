@@ -331,23 +331,28 @@ def test_a_snapshot_keeps_records_and_index_together(tmp_path: Path) -> None:
 
 
 def test_every_template_is_packaged() -> None:
-    """pyproject's package-data lists every web template, for real installs."""
+    """pyproject's package-data lists every template on disk, for real installs.
+
+    The templates are found on disk, not from the configuration under test,
+    so removing a package's entry fails here instead of passing unchecked.
+    """
     import fnmatch
     import tomllib
 
     root = Path(__file__).parents[2]
     config = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
-    package_data = config["tool"]["setuptools"]["package-data"]
-    for package in package_data:
-        folder = root / "src" / Path(*package.split("."))
-        templates = [
-            path.relative_to(folder).as_posix() for path in folder.rglob("*.html")
-        ]
-        assert templates
-        for template in templates:
-            assert any(
-                fnmatch.fnmatch(template, pattern) for pattern in package_data[package]
-            ), template
+    package_data = config["tool"]["setuptools"].get("package-data", {})
+    src = root / "src"
+    templates = sorted(src.rglob("*.html"))
+    assert any("webui" in path.parts for path in templates)
+    for path in templates:
+        folder = path.parent
+        while not (folder / "__init__.py").is_file():
+            folder = folder.parent  # the package the template belongs to
+        package = ".".join(folder.relative_to(src).parts)
+        template = path.relative_to(folder).as_posix()
+        patterns = package_data.get(package, [])
+        assert any(fnmatch.fnmatch(template, p) for p in patterns), (package, template)
 
 
 def test_only_known_host_names_are_served(tmp_path: Path) -> None:
