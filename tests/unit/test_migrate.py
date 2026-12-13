@@ -307,6 +307,48 @@ def test_nothing_is_written_into_the_project_or_after_bad_queries(
     assert not (tmp_path / "review").exists()
 
 
+def test_an_action_on_a_paper_not_in_the_list_is_reported(tmp_path: Path) -> None:
+    """The status file names a paper the consolidated list does not have."""
+    status = {"9": {"screening_action": "exclude"}}
+    report = migrate(old_project(tmp_path, status), tmp_path / "review")
+    assert report.decision_problems == [
+        "old paper 9: exclude not migrated, the paper is not in "
+        "pdfs/consolidated_papers.csv"
+    ]
+
+
+def test_paper_ids_written_as_numbers_are_the_same_papers(tmp_path: Path) -> None:
+    """The old UI read paper_id 1.0 as paper 1, as its files and status do."""
+    project = old_project(tmp_path, {"1": {"screening_action": "include"}})
+    consolidated = project / "pdfs/consolidated_papers.csv"
+    with open(consolidated, newline="", encoding="utf-8") as handle:
+        rows = list(csv.reader(handle))
+    for row in rows[1:]:
+        row[0] = f"{row[0]}.0"
+    write_csv(consolidated, rows[0], rows[1:])
+    out = tmp_path / "review"
+    report = migrate(project, out)
+    assert sorted(report.papers) == ["0", "1", "2", "3"]
+    li = corpus(out)[report.papers["1"]]
+    assert li["fulltext_source"] == "legacy/pdfs/manual/1_manual.pdf"
+    assert li["screen_decision"] == "include" and report.decisions_migrated == 1
+
+
+def test_every_exported_row_is_imported_whatever_the_old_limit(
+    tmp_path: Path,
+) -> None:
+    """q1 asked Publish or Perish for 1 result but its export holds 2."""
+    project = old_project(tmp_path, {})
+    queries = yaml.safe_load((project / "search_queries.yaml").read_text())
+    queries["search_queries"][0]["filters"] = {"maximum_results": 1}
+    (project / "search_queries.yaml").write_text(yaml.safe_dump(queries))
+    out = tmp_path / "review"
+    report = migrate(project, out)
+    assert (report.records, len(report.papers), report.unmatched) == (3, 4, [])
+    protocol = load_protocol(out / "protocol.yaml")
+    assert protocol.queries["q1"].max_results == 2
+
+
 def test_encrypted_pdfs_can_be_read() -> None:
     """Publishers often encrypt PDFs with AES; PyPDF2 needs its crypto extra."""
     from PyPDF2._encryption import CryptAES

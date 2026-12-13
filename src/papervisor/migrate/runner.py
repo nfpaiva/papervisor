@@ -45,7 +45,14 @@ from ..protocol.loader import load_protocol
 from ..protocol.model import Protocol
 from ..search import default_connector
 from ..search.runner import STATUS_OK, run_search
-from .legacy_project import PDF_FOLDERS, SEARCH_QUERIES, LegacyProject, OldPaper
+from ..data_loader import PublishOrPerishLoader
+from .legacy_project import (
+    CONSOLIDATED,
+    PDF_FOLDERS,
+    SEARCH_QUERIES,
+    LegacyProject,
+    OldPaper,
+)
 
 LEGACY_DIR = "legacy"
 PROTOCOL_FILE = "protocol.yaml"
@@ -129,6 +136,9 @@ def _write_protocol(
     ``legacy`` was read from the project itself, so a missing project id
     still defaults to the project's folder name. A query without its
     ``results_file`` takes ``results/{id}.csv`` if the project has it.
+    Each export is taken whole: the query's ``max_results`` is the number of
+    rows it holds, not the old ``maximum_results`` asked of Publish or
+    Perish, which the search would otherwise cut it to.
     """
     legacy_dir = out_dir / LEGACY_DIR
     queries: Dict[str, Any] = {}
@@ -140,10 +150,11 @@ def _write_protocol(
         spec: Dict[str, Any] = {"raw": dict(query.raw)}
         if query.title:
             spec["title"] = query.title
-        if query.max_results:
-            spec["max_results"] = query.max_results
         if pop_csv:
             spec["pop_csv"] = f"{LEGACY_DIR}/{pop_csv}"
+            rows = _rows_in(legacy_dir / pop_csv)
+            if rows:
+                spec["max_results"] = rows
         queries[query_id] = spec
     data = {
         "id": legacy.id,
@@ -166,6 +177,14 @@ def _write_protocol(
     )
     path.write_text(header + body, encoding="utf-8")
     return load_protocol(path)
+
+
+def _rows_in(export: Path) -> int:
+    """The rows of a Publish or Perish export, read as the search reads it."""
+    if not export.is_file():
+        return 0  # the search reports the missing export
+    loader = PublishOrPerishLoader(export.parent)
+    return len(loader.load_csv(export.name, normalize_columns=False))
 
 
 def _search_and_dedupe(
@@ -290,6 +309,11 @@ def _migrate_decisions(
     when: datetime,
 ) -> None:
     """Import the old screening actions as full-text decisions."""
+    for paper_id, action in old.orphan_actions.items():
+        report.decision_problems.append(
+            f"old paper {paper_id}: {action} not migrated, the paper is not in "
+            f"{CONSOLIDATED}"
+        )
     for paper in old.papers.values():
         if paper.action and paper.paper_id not in report.papers:
             report.decision_problems.append(
