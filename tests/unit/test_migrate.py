@@ -380,6 +380,31 @@ def test_a_paper_is_not_given_to_another_work_sharing_its_title_id(
     assert [u["paper_id"] for u in report.unmatched] == ["7"]
 
 
+def test_a_paper_whose_doi_is_missing_is_not_given_to_another_doi(
+    tmp_path: Path,
+) -> None:
+    """Same title, year and first author, but another DOI: not the paper.
+
+    A record with no DOI can still be it (its export had none)."""
+    from papervisor.dedupe.corpus import write_corpus
+    from papervisor.migrate.legacy_project import LegacyProject, OldPaper
+    from papervisor.migrate.runner import MigrationReport, _match
+
+    work = {"title": "Results", "year": 2021, "authors": ["J Smith"], "aliases": []}
+    other = {**work, "record_id": "doi:10.1234/other", "doi": "10.1234/other"}
+    plain = {**work, "title": "Methods", "record_id": "t:methods"}
+    write_corpus(tmp_path, [other, plain])
+    rows = {
+        "8": {**work, "doi": "10.1234/missing"},  # its DOI is not in the corpus
+        "9": {**work, "title": "Methods", "doi": "10.1234/methods"},
+    }
+    papers = {pid: OldPaper(pid, row) for pid, row in rows.items()}
+    report = MigrationReport("old", str(tmp_path), "now")
+    _match(LegacyProject(tmp_path, papers, [], {}), tmp_path, report)
+    assert report.papers == {"9": "t:methods"}
+    assert [u["paper_id"] for u in report.unmatched] == ["8"]
+
+
 def test_an_empty_export_is_a_failed_query_not_a_crash(tmp_path: Path) -> None:
     """The report is written, and a corrected run is not blocked by a crash."""
     project = old_project(tmp_path, {})

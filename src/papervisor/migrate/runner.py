@@ -210,12 +210,13 @@ def _match(
 ) -> Dict[str, List[OldPaper]]:
     """Find each old paper's record; return the old papers by record_id.
 
-    A paper with a DOI is found by it. Without one, its title and year are
-    all it has, and different works can share them (two papers called
+    A paper with a DOI is found by it. Otherwise its title and year are all
+    it has, and different works can share them (two papers called
     "Introduction" in one year): the candidates are every record its
     ``t:`` id may name, and every record with its title and year, and only
-    one whose first author agrees is taken, even when it is the only
-    candidate. A paper left with none, or several, is reported unmatched.
+    one whose first author agrees, and that has no other DOI, is taken, even
+    when it is the only candidate. A paper left with none, or several, is
+    reported unmatched.
     """
     records = load_corpus(out_dir)
     named_by = _records_by_id(records)
@@ -257,10 +258,18 @@ def _find(
         + by_title.get(_title_year(item.data), [])
     )
     return [
-        position
-        for position in candidates
-        if _same_first_author(Item(records[position]), item)
+        position for position in candidates if _same_work(Item(records[position]), item)
     ]
+
+
+def _same_work(record: Item, paper: Item) -> bool:
+    """Whether a record found by title and year may be the paper.
+
+    Its first author must agree, and it must not carry another DOI: a paper
+    whose DOI is not in the corpus is never given to a different work.
+    """
+    other_doi = bool(record.doi and paper.doi and record.doi != paper.doi)
+    return not other_doi and _same_first_author(record, paper)
 
 
 def _same_first_author(record: Item, paper: Item) -> bool:
