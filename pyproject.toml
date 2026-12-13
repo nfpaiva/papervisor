@@ -27,7 +27,7 @@ dependencies = [
     "requests>=2.28.0",
     "urllib3>=1.26.0",
     "flask>=2.0.0",
-    "PyPDF2>=3.0.0",
+    "PyPDF2[crypto]>=3.0.0",  # crypto: publishers often encrypt their PDFs (AES)
     "defusedxml>=0.7.1",
 ]
 

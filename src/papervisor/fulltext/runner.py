@@ -131,15 +131,21 @@ class Retriever:
             raise FulltextError(f"{url}: {_reason(exc)}") from exc
         return self._publish(record, staged)
 
-    def from_upload(self, record: Mapping[str, Any], content: bytes) -> Outcome:
-        """Keep an uploaded PDF; raise FulltextError if it is not a usable one."""
+    def from_upload(
+        self, record: Mapping[str, Any], content: bytes, source: str = UPLOAD
+    ) -> Outcome:
+        """Keep an uploaded PDF; raise FulltextError if it is not a usable one.
+
+        ``source`` is recorded as ``fulltext_source``: a person's upload, or
+        e.g. the file a migration took the PDF from.
+        """
         limit = self.fetcher.max_bytes
         if len(content) > limit:
             raise FulltextError(f"the file is larger than {limit // 2**20} MB")
         if not looks_like_pdf(content):
             raise FulltextError("the file is not a PDF")
         try:
-            staged = self._stage(content, UPLOAD)
+            staged = self._stage(content, source)
         except NotAPDF as exc:
             raise FulltextError(str(exc)) from exc
         return self._publish(record, staged)
