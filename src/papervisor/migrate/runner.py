@@ -32,7 +32,6 @@ from ..corpus.decisions import (
     DecisionsError,
     apply_decisions,
     load_corpus,
-    record_index,
     write_import,
 )
 from ..corpus.prisma import write_prisma
@@ -46,7 +45,7 @@ from ..protocol.loader import load_protocol
 from ..protocol.model import Protocol
 from ..search import default_connector
 from ..search.runner import STATUS_OK, run_search
-from .legacy_project import SEARCH_QUERIES, LegacyProject, OldPaper
+from .legacy_project import PDF_FOLDERS, SEARCH_QUERIES, LegacyProject, OldPaper
 
 LEGACY_DIR = "legacy"
 PROTOCOL_FILE = "protocol.yaml"
@@ -89,21 +88,28 @@ def migrate(
     """Migrate the old project at ``project_dir`` into ``out_dir``.
 
     Raises MigrationError, before writing anything, if ``project_dir`` is
-    not an old project or ``out_dir`` is not empty: a migration runs once.
+    not an old project (its files or queries cannot be read), or if
+    ``out_dir`` is not empty or lies inside it: a migration runs once, and
+    never writes into the project it migrates.
     """
     project_dir, out_dir = Path(project_dir), Path(out_dir)
     when = now or datetime.now(timezone.utc)
-    try:
-        LegacyProject.read(project_dir)  # check before copying anything
-    except ValueError as exc:  # also a malformed CSV or status file
+    try:  # everything that can fail on the old files, before copying anything
+        LegacyProject.read(project_dir)
+        legacy = load_protocol(project_dir / SEARCH_QUERIES)
+    except ValueError as exc:  # a malformed CSV, status file or query file too
         raise MigrationError(str(exc)) from exc
+    if out_dir.resolve().is_relative_to(project_dir.resolve()):
+        raise MigrationError(
+            f"{out_dir} is inside the old project: choose a folder outside it"
+        )
     if out_dir.exists() and any(out_dir.iterdir()):
         raise MigrationError(f"{out_dir} is not empty: migrate into a new folder")
     report = MigrationReport(str(project_dir), str(out_dir), when.isoformat())
     legacy_dir = out_dir / LEGACY_DIR
     shutil.copytree(project_dir, legacy_dir)
     old = LegacyProject.read(legacy_dir)
-    protocol = _write_protocol(project_dir, legacy_dir, out_dir, report)
+    protocol = _write_protocol(legacy, project_dir, out_dir, report)
     _search_and_dedupe(protocol, out_dir, report, when)
     by_record = _match(old, out_dir, report)
     _migrate_pdfs(old, by_record, protocol.id, out_dir, report, when)
@@ -116,15 +122,15 @@ def migrate(
 
 
 def _write_protocol(
-    project_dir: Path, legacy_dir: Path, out_dir: Path, report: MigrationReport
+    legacy: Protocol, project_dir: Path, out_dir: Path, report: MigrationReport
 ) -> Protocol:
     """Write ``protocol.yaml`` from the old queries; return it as loaded.
 
-    The old file is read from the project itself, so a missing project id
+    ``legacy`` was read from the project itself, so a missing project id
     still defaults to the project's folder name. A query without its
     ``results_file`` takes ``results/{id}.csv`` if the project has it.
     """
-    legacy = load_protocol(project_dir / SEARCH_QUERIES)
+    legacy_dir = out_dir / LEGACY_DIR
     queries: Dict[str, Any] = {}
     for query_id, query in legacy.queries.items():
         pop_csv = query.pop_csv
@@ -184,23 +190,51 @@ def _match(
 
     A paper is found by the id its own row gives (its DOI, or its title and
     year), which names the record it was merged into, or one of its aliases.
+    Different works can give the same id (two papers called "Introduction"
+    in one year, kept apart by dedupe as ``t:…`` and ``t:…#2``): then the
+    first author decides, and a paper still ambiguous is left unmatched.
     """
     records = load_corpus(out_dir)
-    index = record_index(records)
+    named_by = _records_by_id(records)
     report.old_papers = len(old.papers)
     by_record: Dict[str, List[OldPaper]] = {}
     for paper in old.papers.values():
-        computed = Item(paper.record).computed_id
-        position = index.get(computed) if computed else None
-        if position is None:
+        item = Item(paper.record)
+        found = named_by.get(item.computed_id or "", [])
+        if len(found) > 1:
+            found = [
+                position
+                for position in found
+                if Item(records[position]).first_author == item.first_author
+            ]
+        if len(found) != 1:
+            reason = "matches several records" if found else "not in the corpus"
             report.unmatched.append(
-                {"paper_id": paper.paper_id, "title": paper.record.get("title") or ""}
+                {
+                    "paper_id": paper.paper_id,
+                    "title": paper.record.get("title") or "",
+                    "reason": reason,
+                }
             )
             continue
+        position = found[0]
         record_id = records[position]["record_id"]
         report.papers[paper.paper_id] = record_id
         by_record.setdefault(record_id, []).append(paper)
     return by_record
+
+
+def _records_by_id(records: List[Dict[str, Any]]) -> Dict[str, List[int]]:
+    """Each id to the positions of the records it may name.
+
+    A record is named by its id, its aliases, and the id its own metadata
+    gives, which ``t:…#2`` shares with ``t:…``.
+    """
+    named_by: Dict[str, List[int]] = {}
+    for position, record in enumerate(records):
+        for key in Item(record, existing=True).id_keys():
+            named_by.setdefault(key, []).append(position)
+    return named_by
 
 
 def _migrate_pdfs(
@@ -211,10 +245,17 @@ def _migrate_pdfs(
     report: MigrationReport,
     when: datetime,
 ) -> None:
-    """Give each record the first usable PDF of its old papers."""
+    """Give each record the first usable PDF of its old papers.
+
+    A person's upload (``pdfs/manual``) of any of them goes before the
+    automatic downloads of all of them.
+    """
     retriever = Retriever(out_dir, protocol_id, {}, now=lambda: when)
     for record_id, papers in by_record.items():
-        files = [name for paper in papers for name in paper.files]
+        files = sorted(  # stable: the old papers' order within each folder
+            (name for paper in papers for name in paper.files),
+            key=lambda name: not name.startswith(f"{PDF_FOLDERS[0]}/"),
+        )
         for name in files:
             source = f"{LEGACY_DIR}/{name}"
             try:
@@ -249,6 +290,12 @@ def _migrate_decisions(
     when: datetime,
 ) -> None:
     """Import the old screening actions as full-text decisions."""
+    for paper in old.papers.values():
+        if paper.action and paper.paper_id not in report.papers:
+            report.decision_problems.append(
+                f"old paper {paper.paper_id} ({paper.record.get('title') or ''}): "
+                f"{paper.action} not migrated, the paper was not found in the corpus"
+            )
     rows = []
     for record_id, papers in by_record.items():
         actions = {paper.action for paper in papers if paper.action}

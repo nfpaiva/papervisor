@@ -4,7 +4,7 @@ import argparse
 import csv
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import pytest
 import yaml
@@ -210,6 +210,101 @@ def test_cli_reports_and_fails_when_a_query_cannot_be_searched(
     args = argparse.Namespace(project=str(project), out=str(tmp_path / "b"))
     assert run_migrate_command(args) == 1
     assert "q2: not searched" in capsys.readouterr().out
+
+
+def add_papers(
+    project: Path, rows: List[List[str]], export: Optional[str] = "q1.csv"
+) -> None:
+    """Append rows to the consolidated list (numbered on), and to an export."""
+    consolidated = project / "pdfs/consolidated_papers.csv"
+    with open(consolidated, newline="", encoding="utf-8") as handle:
+        numbered = len(list(csv.reader(handle))) - 1
+    with open(consolidated, "a", newline="", encoding="utf-8") as handle:
+        csv.writer(handle).writerows(
+            [str(numbered + n)] + row for n, row in enumerate(rows)
+        )
+    if export:
+        with open(project / "results" / export, "a", newline="", encoding="utf-8") as f:
+            csv.writer(f).writerows(rows)
+
+
+def test_works_sharing_a_title_and_year_keep_their_own_pdfs(tmp_path: Path) -> None:
+    """Two books' "Introduction" (2020, no DOI) are two records: t:… and t:…#2."""
+    project = old_project(tmp_path, {})
+    add_papers(
+        project,
+        [
+            ["1", "J Smith", "Introduction", "2020", "Book A", "https://a/1", "", ""],
+            ["2", "K Jones", "Introduction", "2020", "Book B", "https://b/1", "", ""],
+        ],
+    )
+    (project / "pdfs/automatic/4_intro.pdf").write_bytes(make_pdf("Smith on queues"))
+    (project / "pdfs/automatic/5_intro.pdf").write_bytes(make_pdf("Jones on rosters"))
+    out = tmp_path / "review"
+    report = migrate(project, out)
+    smith, jones = report.papers["4"], report.papers["5"]
+    assert smith != jones and jones == f"{smith}#2"
+    records = corpus(out)
+    assert "Smith" in (out / records[smith]["fulltext_text_path"]).read_text()
+    assert "Jones" in (out / records[jones]["fulltext_text_path"]).read_text()
+
+
+def test_a_manual_pdf_wins_across_duplicate_rows(tmp_path: Path) -> None:
+    """Ali's row 0 has a usable automatic PDF, its row 3 a person's upload."""
+    project = old_project(tmp_path, {})
+    (project / "pdfs/automatic/0_good.pdf").write_bytes(GOOD)
+    (project / "pdfs/manual/3_manual.pdf").write_bytes(make_pdf("Checked by hand"))
+    report = migrate(project, tmp_path / "review")
+    ali = [m for m in report.pdfs_migrated if m["record_id"] == "doi:10.1145/1"]
+    assert ali == [
+        {"record_id": "doi:10.1145/1", "file": "legacy/pdfs/manual/3_manual.pdf"}
+    ]
+
+
+def test_an_action_on_a_paper_not_found_is_reported(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """A decision is never lost silently: the command says so and exits 1."""
+    project = old_project(tmp_path, {"4": {"screening_action": "include"}})
+    add_papers(
+        project,
+        [["0", "N Body", "A paper in no export", "2019", "Nowhere", "", "", ""]],
+        export=None,
+    )
+    out = tmp_path / "review"
+    args = argparse.Namespace(project=str(project), out=str(out))
+    assert run_migrate_command(args) == 1
+    report = json.loads((out / "migration_report.json").read_text())
+    assert report["unmatched"] == [
+        {
+            "paper_id": "4",
+            "title": "A paper in no export",
+            "reason": "not in the corpus",
+        }
+    ]
+    assert report["decision_problems"] == [
+        "old paper 4 (A paper in no export): include not migrated, "
+        "the paper was not found in the corpus"
+    ]
+    assert "Decisions: 0 migrated as full-text decisions, 1 not." in (
+        capsys.readouterr().out
+    )
+
+
+def test_nothing_is_written_into_the_project_or_after_bad_queries(
+    tmp_path: Path,
+) -> None:
+    """--out inside the project is refused; so is a query file that is wrong."""
+    project = old_project(tmp_path, {})
+    before = snapshot(project)
+    for inside in (project, project / "review", project / "pdfs" / "new"):
+        with pytest.raises(MigrationError, match="inside the old project"):
+            migrate(project, inside)
+    assert snapshot(project) == before
+    (project / "search_queries.yaml").write_text("search_queries: []\n")
+    with pytest.raises(MigrationError, match="search_queries"):
+        migrate(project, tmp_path / "review")
+    assert not (tmp_path / "review").exists()
 
 
 def test_encrypted_pdfs_can_be_read() -> None:
