@@ -12,7 +12,7 @@ id: contact_center_ai          # letters, digits, '_', '.', '-'
 version: "1.0"                 # bump when the search strategy changes
 title: AI for real-time decisions in contact centers
 
-sources: [openalex, semantic_scholar, arxiv]   # add gscholar_pop to import Publish or Perish exports
+sources: [openalex, semantic_scholar, arxiv, gscholar_pop]   # gscholar_pop imports Publish or Perish exports
 year_from: 2015                # optional; either end may be left open
 year_to: 2025
 language: en                   # ISO 639-1; only OpenAlex can filter by it
@@ -42,11 +42,12 @@ queries:
     title: Real-time decision systems
     blocks: [setting, ai_methods, decisions]
     rq: [RQ1]
-    # pop_csv: pop/q1.csv      # Publish or Perish export for gscholar_pop, relative to this file
+    pop_csv: pop/q1.csv        # Publish or Perish export for gscholar_pop, relative to this file
   q2:
     title: AI in contact centers, broad
     blocks: [setting, ai_methods]
     rq: [RQ1, RQ2]
+    pop_csv: pop/q2.csv
     max_results: 1000          # overrides max_results_per_query for this query
 
 # Hand-written queries are kept as "raw": one exact string per source.
@@ -55,6 +56,8 @@ queries:
 #      openalex: '"call center" AND forecasting'
 #      semantic_scholar: '"call center" + forecasting'
 #      arxiv: 'all:"call center" AND all:forecasting'
+#      gscholar_pop: '"call center" forecasting'   # the string you ran in Publish or Perish
+#    pop_csv: pop/q3.csv
 
 # Known publications to snowball from (#34): a DOI or a title.
 seeds:

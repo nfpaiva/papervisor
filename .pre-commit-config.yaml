@@ -9,7 +9,6 @@ repos:
       - id: check-toml
       - id: check-added-large-files
         args: ['--maxkb=1000', '--enforce-all']
-        exclude: 'data/literature_reviews/demo_contact_center_ai/.*'
       - id: check-merge-conflict
       - id: debug-statements
   # Code-modifying hooks first
@@ -46,8 +45,8 @@ repos:
         types: [python]
         pass_filenames: false
       - id: xenon
-        name: xenon complexity gate (excludes legacy files)
-        entry: xenon --max-absolute C --max-modules B --max-average A --exclude src/papervisor/pdf_downloader.py,src/papervisor/cli.py,src/papervisor/web_server.py src/papervisor
+        name: xenon complexity gate
+        entry: xenon --max-absolute C --max-modules B --max-average A src/papervisor
         language: system
         pass_filenames: false
         always_run: true

@@ -338,7 +338,7 @@ def test_every_template_is_packaged() -> None:
     root = Path(__file__).parents[2]
     config = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     package_data = config["tool"]["setuptools"]["package-data"]
-    for package in ("papervisor.web", "papervisor.webui"):
+    for package in package_data:
         folder = root / "src" / Path(*package.split("."))
         templates = [
             path.relative_to(folder).as_posix() for path in folder.rglob("*.html")

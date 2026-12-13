@@ -24,10 +24,7 @@ from papervisor.search.runner import run_search
 from papervisor.search.semantic_scholar import paper_to_record
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "search"
-DEMO_RESULTS = (
-    Path(__file__).parent.parent.parent
-    / "data/literature_reviews/demo_contact_center_ai"
-)
+EXAMPLES = Path(__file__).parent.parent.parent / "examples"
 
 
 class FakeResponse:
@@ -315,12 +312,12 @@ def test_arxiv_entry_with_published_doi() -> None:
 
 
 def test_publish_or_perish_reads_the_export() -> None:
-    """The demo project's q1 export becomes records, keeping the raw CSV."""
+    """The example's q1 export becomes records, keeping the raw CSV."""
     query = source_query("gscholar_pop")
-    ctx = context(protocol_dir=DEMO_RESULTS, pop_csv="results/q1.csv")
+    ctx = context(protocol_dir=EXAMPLES, pop_csv="pop/q1.csv")
     page = next(PublishOrPerishConnector().search(query, ctx))
     assert page.raw_ext == "csv"
-    assert page.raw == (DEMO_RESULTS / "results" / "q1.csv").read_bytes()
+    assert page.raw == (EXAMPLES / "pop" / "q1.csv").read_bytes()
     first = page.records[0]
     assert first.title == "Predicting call center performance with machine learning"
     assert first.authors == ["S Li", "Q Wang", "G Koole"]
@@ -338,10 +335,10 @@ def test_publish_or_perish_export_without_title_column(tmp_path: Path) -> None:
         list(PublishOrPerishConnector().search(query, ctx))
 
 
-@pytest.mark.parametrize("pop_csv", [None, "results/absent.csv"])
+@pytest.mark.parametrize("pop_csv", [None, "pop/absent.csv"])
 def test_publish_or_perish_missing_export(pop_csv: Optional[str]) -> None:
     """A missing export is reported as such, not as a failed search."""
-    ctx = context(protocol_dir=DEMO_RESULTS, pop_csv=pop_csv)
+    ctx = context(protocol_dir=EXAMPLES, pop_csv=pop_csv)
     with pytest.raises(MissingImportError):
         list(PublishOrPerishConnector().search(source_query("gscholar_pop"), ctx))
 
