@@ -184,7 +184,10 @@ def _rows_in(export: Path) -> int:
     if not export.is_file():
         return 0  # the search reports the missing export
     loader = PublishOrPerishLoader(export.parent)
-    return len(loader.load_csv(export.name, normalize_columns=False))
+    try:
+        return len(loader.load_csv(export.name, normalize_columns=False))
+    except (ValueError, OSError):  # empty or malformed: the search reports it
+        return 0
 
 
 def _search_and_dedupe(
@@ -207,25 +210,20 @@ def _match(
 ) -> Dict[str, List[OldPaper]]:
     """Find each old paper's record; return the old papers by record_id.
 
-    A paper is found by the id its own row gives (its DOI, or its title and
-    year), which names the record it was merged into, or one of its aliases.
-    Different works can give the same id (two papers called "Introduction"
-    in one year, kept apart by dedupe as ``t:…`` and ``t:…#2``): then the
-    first author decides, and a paper still ambiguous is left unmatched.
+    A paper with a DOI is found by it. Without one, its title and year are
+    all it has, and different works can share them (two papers called
+    "Introduction" in one year): the candidates are every record its
+    ``t:`` id may name, and every record with its title and year, and only
+    one whose first author agrees is taken, even when it is the only
+    candidate. A paper left with none, or several, is reported unmatched.
     """
     records = load_corpus(out_dir)
     named_by = _records_by_id(records)
+    by_title = _records_by_title(records)
     report.old_papers = len(old.papers)
     by_record: Dict[str, List[OldPaper]] = {}
     for paper in old.papers.values():
-        item = Item(paper.record)
-        found = named_by.get(item.computed_id or "", [])
-        if len(found) > 1:
-            found = [
-                position
-                for position in found
-                if Item(records[position]).first_author == item.first_author
-            ]
+        found = _find(Item(paper.record), records, named_by, by_title)
         if len(found) != 1:
             reason = "matches several records" if found else "not in the corpus"
             report.unmatched.append(
@@ -241,6 +239,50 @@ def _match(
         report.papers[paper.paper_id] = record_id
         by_record.setdefault(record_id, []).append(paper)
     return by_record
+
+
+def _find(
+    item: Item,
+    records: List[Dict[str, Any]],
+    named_by: Dict[str, List[int]],
+    by_title: Dict[str, List[int]],
+) -> List[int]:
+    """The positions of the records an old paper may be (one if it is found)."""
+    if item.doi:
+        found = named_by.get(item.computed_id or "", [])
+        if len(found) == 1:
+            return found
+    candidates = dict.fromkeys(
+        named_by.get(item.computed_id or "", [])
+        + by_title.get(_title_year(item.data), [])
+    )
+    return [
+        position
+        for position in candidates
+        if _same_first_author(Item(records[position]), item)
+    ]
+
+
+def _same_first_author(record: Item, paper: Item) -> bool:
+    """Whether the first authors agree (or one side names none)."""
+    return (
+        not record.first_author
+        or not paper.first_author
+        or (record.first_author == paper.first_author)
+    )
+
+
+def _title_year(data: Dict[str, Any]) -> str:
+    """A key of a work's normalised title and its year."""
+    return f"{Item(data).title_key}|{data.get('year')}"
+
+
+def _records_by_title(records: List[Dict[str, Any]]) -> Dict[str, List[int]]:
+    """Each title-and-year key to the positions of the records that have it."""
+    by_title: Dict[str, List[int]] = {}
+    for position, record in enumerate(records):
+        by_title.setdefault(_title_year(record), []).append(position)
+    return by_title
 
 
 def _records_by_id(records: List[Dict[str, Any]]) -> Dict[str, List[int]]:

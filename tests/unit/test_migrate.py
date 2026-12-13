@@ -349,6 +349,48 @@ def test_every_exported_row_is_imported_whatever_the_old_limit(
     assert protocol.queries["q1"].max_results == 2
 
 
+def test_a_paper_is_not_given_to_another_work_sharing_its_title_id(
+    tmp_path: Path,
+) -> None:
+    """Smith's DOI-less row merged into Smith's DOI record, whose t: alias
+    dedupe dropped because Jones's work holds that id: Smith is still found."""
+    from papervisor.dedupe.corpus import write_corpus
+    from papervisor.migrate.legacy_project import LegacyProject, OldPaper
+    from papervisor.migrate.runner import MigrationReport, _match
+
+    title = {"title": "Introduction", "year": 2020}
+    jones = {**title, "record_id": "t:intro", "authors": ["K Jones"], "aliases": []}
+    smith = {
+        **title,
+        "record_id": "doi:10.1234/smith",
+        "doi": "10.1234/smith",
+        "authors": ["J Smith"],
+        "aliases": [],
+    }
+    write_corpus(tmp_path, [jones, smith])
+    rows = {
+        "5": {**title, "authors": ["J Smith"], "doi": None},  # Smith, no DOI
+        "6": {**title, "authors": ["K Jones"], "doi": None},
+        "7": {**title, "authors": ["A Other"], "doi": None},  # neither
+    }
+    papers = {pid: OldPaper(pid, row) for pid, row in rows.items()}
+    report = MigrationReport("old", str(tmp_path), "now")
+    _match(LegacyProject(tmp_path, papers, [], {}), tmp_path, report)
+    assert report.papers == {"5": "doi:10.1234/smith", "6": "t:intro"}
+    assert [u["paper_id"] for u in report.unmatched] == ["7"]
+
+
+def test_an_empty_export_is_a_failed_query_not_a_crash(tmp_path: Path) -> None:
+    """The report is written, and a corrected run is not blocked by a crash."""
+    project = old_project(tmp_path, {})
+    (project / "results/q2.csv").write_text("")
+    out = tmp_path / "review"
+    report = migrate(project, out)
+    assert [f["query_id"] for f in report.failed_queries] == ["q2"]
+    assert (out / "migration_report.json").is_file()
+    assert sorted(report.papers) == ["0", "1", "3"]  # q1 found Ali and Li
+
+
 def test_encrypted_pdfs_can_be_read() -> None:
     """Publishers often encrypt PDFs with AES; PyPDF2 needs its crypto extra."""
     from PyPDF2._encryption import CryptAES
