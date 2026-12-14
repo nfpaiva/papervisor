@@ -1,85 +1,34 @@
-"""Unit tests for data loader functionality."""
+"""Unit tests for the Publish or Perish CSV loader."""
 
 from pathlib import Path
-import tempfile
-import pandas as pd
 
 from papervisor.data_loader import PublishOrPerishLoader
 
-
-def test_publish_or_perish_loader_with_demo_project() -> None:
-    """Test PublishOrPerishLoader with the demo project."""
-    # Use the main data directory which contains the demo project
-    main_data_dir = Path(__file__).parent.parent.parent / "data"
-
-    # Test loading demo project data
-    project_path = main_data_dir / "literature_reviews" / "demo_contact_center_ai"
-    results_path = project_path / "results"
-
-    if not results_path.exists():
-        print("⚠️  Demo project results not found, skipping test")
-        return
-
-    # Test loading query results file
-    q1_file = results_path / "q1.csv"
-    if q1_file.exists():
-        loader = PublishOrPerishLoader(main_data_dir)
-        df = loader.load_csv(str(q1_file))
-
-        assert isinstance(df, pd.DataFrame)
-        assert len(df) > 0
-
-        # Should have expected columns after normalization
-        expected_columns = ["title", "authors", "year", "citations"]
-        for col in expected_columns:
-            assert col in df.columns, f"Missing column: {col}"
+EXAMPLE_EXPORTS = Path(__file__).parent.parent.parent / "examples" / "pop"
 
 
-def test_publish_or_perish_loader_column_mapping() -> None:
-    """Test column mapping functionality."""
-    with tempfile.TemporaryDirectory() as temp_dir:
-        loader = PublishOrPerishLoader(Path(temp_dir))
-
-        # Test that column mapping exists
-        assert hasattr(loader, "STANDARD_COLUMNS")
-        assert "Cites" in loader.STANDARD_COLUMNS
-        assert loader.STANDARD_COLUMNS["Cites"] == "citations"
-        assert loader.STANDARD_COLUMNS["Authors"] == "authors"
-
-
-def test_publish_or_perish_loader_initialization() -> None:
-    """Test PublishOrPerishLoader initialization."""
-    with tempfile.TemporaryDirectory() as temp_dir:
-        # Should initialize without error
-        loader = PublishOrPerishLoader(Path(temp_dir))
-        assert loader.STANDARD_COLUMNS is not None
-        assert loader.data_dir == Path(temp_dir)
+def test_the_example_export_loads_with_normalised_columns() -> None:
+    """The example's q1 export loads, with snake-case column names."""
+    df = PublishOrPerishLoader(EXAMPLE_EXPORTS).load_csv("q1.csv")
+    assert len(df) == 18
+    for column in ("title", "authors", "year", "citations"):
+        assert column in df.columns
+    assert (
+        df["title"].iloc[0]
+        == "Predicting call center performance with machine learning"
+    )
 
 
-def test_publish_or_perish_loader_with_empty_file() -> None:
-    """Test loader with empty or missing file."""
-    with tempfile.TemporaryDirectory() as temp_dir:
-        temp_file = Path(temp_dir) / "empty.csv"
-        temp_file.write_text("Title,Authors,Year,Cites\n")  # Header only
-
-        loader = PublishOrPerishLoader(Path(temp_dir))
-        df = loader.load_csv(str(temp_file))
-
-        assert isinstance(df, pd.DataFrame)
-        assert len(df) == 0  # Should be empty but valid DataFrame
+def test_raw_columns_are_kept_when_asked() -> None:
+    """Without normalising, the export's own column names stay."""
+    df = PublishOrPerishLoader(EXAMPLE_EXPORTS).load_csv(
+        "q1.csv", normalize_columns=False
+    )
+    assert {"Title", "Authors", "Year", "Cites"} <= set(df.columns)
 
 
-if __name__ == "__main__":
-    test_publish_or_perish_loader_with_demo_project()
-    test_publish_or_perish_loader_column_mapping()
-    test_publish_or_perish_loader_initialization()
-    test_publish_or_perish_loader_with_empty_file()
-    print("All data loader unit tests passed!")
-
-
-if __name__ == "__main__":
-    test_publish_or_perish_loader_with_demo_project()
-    test_publish_or_perish_loader_column_mapping()
-    test_publish_or_perish_loader_initialization()
-    test_publish_or_perish_loader_with_empty_file()
-    print("All data loader unit tests passed!")
+def test_a_header_only_file_is_an_empty_table(tmp_path: Path) -> None:
+    """A header-only export gives an empty, valid table."""
+    (tmp_path / "empty.csv").write_text("Title,Authors,Year,Cites\n")
+    df = PublishOrPerishLoader(tmp_path).load_csv("empty.csv")
+    assert len(df) == 0

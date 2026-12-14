@@ -5,13 +5,14 @@ Papervisor is a modular, open-source pipeline for accelerating systematic litera
 `literature-review` `systematic-review` `research` `open-source` `automation` `NLP` `PDF` `academic` `workflow` `bibliometrics` `data-extraction` `python` `web-dashboard`
 
 ## 🚀 Main Features (Step-by-Step, User-Guided)
-Papervisor is designed as a stepwise, user-in-the-loop workflow. At each stage, you control, review, and refine the results before moving to the next step:
+Papervisor is designed as a stepwise, user-in-the-loop workflow. Each step is a command that reads and writes one review folder, so every step can be rerun and audited:
 
-- 📁 **Multiple Project Management**: Create and manage multiple literature research projects, each with its own data and workflow.
-- 🌐 **Web Dashboard for Search Results**: Import and view CSV search results (e.g., from Publish or Perish/Google Scholar) in a friendly web interface.
-- 🔄 **Deduplication Across Queries**: Automatically detect and suggest deduplication of documents from different search queries, with user review and override.
-- 📥 **PDF Download Automation**: Download PDFs for your references automatically, with options to manually add links or upload files for failed downloads.
-- 📝 **Text Extraction & Metrics**: Extract text from PDFs, calculate extraction metrics, display extracted chapters, and select papers for the next step—all with user review.
+- 📋 **Review protocol**: one YAML file describes the search: sources, years, language, blocks of synonyms, queries and seed papers.
+- 🔎 **Searches**: OpenAlex, Semantic Scholar and arXiv are searched directly; Publish or Perish (Google Scholar) exports are imported.
+- 🔄 **Deduplication**: every run merges into one corpus (`corpus.jsonl`) where each work has a stable `record_id`.
+- 🌱 **Snowballing**: the references and citations of included papers and seeds are added to the corpus.
+- 📥 **Full texts**: PDFs are found and downloaded, or given as a link or a file, and their text is extracted.
+- 🌐 **Screening in the browser**: decide at title/abstract and full text, with a history of every decision and the PRISMA 2020 counts.
 - 🤖 **(Upcoming) LLM-Powered PDF Filtering**: This step will leverage large language models (LLMs) to analyze extracted PDF abstracts and flag candidates to keep or exclude from the literature review, providing an explanation for each outcome.
 
 Each step is transparent and user-driven, so you always know what’s happening and can intervene as needed.
@@ -35,37 +36,17 @@ pip install .[dev]
 - For best results, use a virtual environment (e.g., `python -m venv .venv && source .venv/bin/activate`).
 - See the [CI/CD section](#continuous-integration--code-quality) for details on running tests and code quality checks.
 
-### 🚦 Launch the Web Server
-
-After installing, you can launch the Papervisor web server with:
-
-```bash
-./launch_server_simple.sh
-```
-
-This script checks your Python version and starts the web dashboard. By default, the server will be available at:
-- http://127.0.0.1:5000 (local only)
-- http://0.0.0.0:5000 (network, if allowed by your firewall)
-
 ## 🧑‍💻 Quick Start User Guide
 
-Follow these steps to get started with Papervisor:
+1. **Write a protocol**: copy [examples/protocol.example.yaml](examples/protocol.example.yaml) and set your sources, blocks and queries. Check it with `papervisor protocol validate`.
+2. **Search**: `papervisor search --protocol protocol.yaml --out ~/reviews/my_review`. For Google Scholar, export each query from Publish or Perish as CSV and point the query's `pop_csv` at the file.
+3. **Build the corpus**: `papervisor dedupe --protocol protocol.yaml --out ~/reviews/my_review`.
+4. **Screen in the browser**: `papervisor web --protocol protocol.yaml --out ~/reviews/my_review`, then open http://127.0.0.1:5000/.
+5. **Get full texts and snowball**: `papervisor fulltext` and `papervisor snowball`, then screen the new records.
 
-1. **Define your search queries**: Use Publish or Perish (or another academic database) to create and execute your literature search queries.
-2. **Export results as CSV**: Save the search results as CSV files from your chosen tool.
-3. **Create a new literature review project**: In your Papervisor data directory, create a new folder for your project (see documentation for structure).
-4. **Import CSV files**: Place your exported CSV files into the designated folder for your new project.
-5. **Launch the server**: Run `./launch_server_simple.sh` and open the web dashboard. On the landing page, confirm that your project and search queries are listed.
-6. **Continue in the UI**: After these steps, you can use the Papervisor workflow through the web UI to:
-   - Review and deduplicate search results
-   - Download and manage PDFs
-   - Extract text and metrics from PDFs
-   - (Soon) Use LLM-powered screening for abstracts
-   - Track progress and manage your literature review pipeline
+Keep the review folder (`--out`) outside the repository. The sections below describe each command.
 
-*Note: The initial project and CSV import steps are currently manual, but all subsequent workflow steps are managed through the Papervisor web interface.*
-
-### Review protocols (in progress, [#30](https://github.com/nfpaiva/papervisor/issues/30))
+### Review protocols
 
 A protocol file describes a review's search once, so the search can be rerun and audited: sources, year range, language, named blocks of synonyms, the queries that combine them, and seed papers for snowballing. Start from [examples/protocol.example.yaml](examples/protocol.example.yaml); the file can live anywhere.
 
@@ -235,8 +216,6 @@ One server shows one review, read from `corpus.jsonl` in `--out`; nothing about 
 
 A decision made here goes through the same path as `import-decisions`: it is checked, kept in `screening_history` (source `web`), marked `human_override` with `--reviewer` as `screened_by`, and `prisma.json` is recomputed. Commands run while the server is up show at once. Commands that write the corpus and the web UI take turns through a lock file (`.corpus.lock`), so neither loses the other's changes. The server listens on this computer only, unless `--host` says otherwise. It also answers only requests addressed to this computer (`localhost`, `127.0.0.1`), to `--host`, or to names given with `--allow-host`, so a web page cannot reach it under another name (DNS rebinding).
 
-The older web UI (`papervisor pdf web`) still runs on `projects_index.yaml` projects until it is replaced ([#41](https://github.com/nfpaiva/papervisor/issues/41)).
-
 #### Migrating a project of the older web UI
 
 ```bash
@@ -244,7 +223,7 @@ papervisor migrate --project data/literature_reviews/my_review --out ~/reviews/m
 papervisor web --protocol ~/reviews/my_review/protocol.yaml --out ~/reviews/my_review
 ```
 
-This runs once, into a new empty folder (keep it outside the repository). The old project is not changed. In `--out` you get:
+The older web UI kept its projects under `data/literature_reviews/`, listed in `projects_index.yaml`; it has been removed, and `data/` is no longer part of the repository. Migrating turns such a project into a review folder for `papervisor web`. It runs once, into a new empty folder (keep it outside the repository). The old project is not changed. In `--out` you get:
 - **A backup:** `legacy/` holds a full copy of the old project. Everything below is taken from it.
 - **A protocol:** `protocol.yaml` holds the old queries, with their Publish or Perish exports in `legacy/results`. A query without a `results_file` uses `results/{id}.csv` if it is there.
 - **A corpus:** the search and dedupe steps build `corpus.jsonl` from those exports, as for any review. Papers the old UI listed twice become one record.
@@ -268,14 +247,13 @@ Papervisor fills a unique space in the literature review ecosystem by combining 
 
 | Feature / Tool                | Papervisor (OSS) | Publish or Perish (OSS) | Rayyan (Proprietary) | Covidence (Proprietary) | ResearchRabbit (Proprietary) |
 |-------------------------------|:----------------:|:----------------------:|:--------------------:|:-----------------------:|:----------------------------:|
-| Multi-project management      |       ✅         |           ❌           |         ✅           |           ✅            |             ✅               |
+| Many reviews, one folder each |       ✅         |           ❌           |         ✅           |           ✅            |             ✅               |
 | Web dashboard                 |       ✅         |           ❌           |         ✅           |           ✅            |             ✅               |
 | Import CSV search results     |       ✅         |           ✅           |         ✅           |           ✅            |             ✅               |
 | Deduplication (auto/suggest)  |       ✅         |           ❌           |         ✅           |           ✅            |             ❌               |
 | PDF download automation       |       ✅         |           ❌           |         ❌           |           ❌            |             ❌               |
 | Manual PDF upload/fix         |       ✅         |           ❌           |         ✅           |           ✅            |             ❌               |
 | Text extraction from PDFs     |       ✅         |           ❌           |         ❌           |           ❌            |             ❌               |
-| Extraction metrics            |       ✅         |           ❌           |         ❌           |           ❌            |             ❌               |
 | LLM-powered screening         |   (WIP) 🤖       |           ❌           |         ❌           |           ❌            |             ❌               |
 | Bibliometric analytics        |   (Planned) 📊   |           ✅           |         ❌           |           ❌            |             ✅               |
 | User-in-the-loop workflow     |       ✅         |           ❌           |         ✅           |           ✅            |             ❌               |
@@ -287,7 +265,7 @@ Papervisor fills a unique space in the literature review ecosystem by combining 
 **Why Papervisor?**
 - 🛠️  100% open source and extensible: no vendor lock-in, full transparency.
 - 🧑‍💻  Designed for researchers who want automation but also full control at every step.
-- 🔄  Handles the full pipeline: from search result import, deduplication, PDF download, extraction, and (soon) LLM-powered screening.
+- 🔄  Handles the full pipeline: from searches and imports, deduplication, snowballing, PDF download and extraction, to screening and PRISMA counts, and (soon) LLM-powered screening.
 - 💸  Free to use, with no paywalls or data lock-in.
 - 🧩  Easily integrates with other tools and workflows.
 

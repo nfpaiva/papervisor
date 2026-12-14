@@ -150,8 +150,9 @@ ehthumbs.db
 Thumbs.db
 
 # Project specific
-data/temp/
-data/cache/
+# Review data stays out of the repository: reviews live in their own folder
+# (papervisor search --out ...), and old projects under data/ are local only.
+data/
 *.backup
 *.bak
 *.tmp
@@ -170,20 +171,8 @@ yarn-debug.log*
 yarn-error.log*
 
 # Papervisor specific
-data/temp_results/
 analysis_output/
 *.log
 
-# Downloaded PDF files (can be large) - but allow demo project files
+# Downloaded PDF files (can be large)
 *.pdf
-data/literature_reviews/*/pdfs/
-
-# Ignore download_log.txt in all project reports directories
-# (prevents app data logs from being tracked by git)
-data/literature_reviews/demo_contact_center_ai/pdfs/automatic/reports/download_log.txt
-
-# Allow demo project files for testing and demonstration
-!data/literature_reviews/demo_*/
-!data/literature_reviews/demo_*/**
-!data/literature_reviews/test_*/
-!data/literature_reviews/test_*/**

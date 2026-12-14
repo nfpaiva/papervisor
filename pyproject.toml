@@ -70,7 +70,6 @@ where = ["src"]
 [tool.setuptools.package-data]
 # Templates are not Python files: list them, or a non-editable install
 # leaves them out and every page fails with TemplateNotFound.
-"papervisor.web" = ["templates/*.html"]
 "papervisor.webui" = ["templates/webui/*.html"]
 
 [tool.black]
@@ -134,12 +133,6 @@ warn_unused_ignores = true
 warn_no_return = true
 warn_unreachable = false  # Disable unreachable code warnings
 strict_equality = true
-
-# Allow some flexibility for Flask patterns
-[[tool.mypy.overrides]]
-module = "*.web_server"
-disallow_untyped_decorators = false
-disallow_any_decorated = false
 
 # Flask-specific overrides
 [[tool.mypy.overrides]]

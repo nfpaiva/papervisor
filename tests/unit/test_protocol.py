@@ -21,16 +21,9 @@ from papervisor.protocol import (
 
 REPO_ROOT = Path(__file__).parent.parent.parent
 EXAMPLE = REPO_ROOT / "examples" / "protocol.example.yaml"
-DEMO_LEGACY = (
-    REPO_ROOT / "data" / "literature_reviews" / "demo_contact_center_ai"
-) / "search_queries.yaml"
-TEST_LEGACY = (
-    Path(__file__).parent.parent
-    / "data"
-    / "literature_reviews"
-    / "test_project"
-    / "search_queries.yaml"
-)
+LEGACY = Path(__file__).parent.parent / "fixtures" / "legacy"
+DEMO_LEGACY = LEGACY / "demo_contact_center_ai" / "search_queries.yaml"
+TEST_LEGACY = LEGACY / "test_project" / "search_queries.yaml"
 
 
 def minimal(**overrides: Any) -> dict[str, Any]:
@@ -69,7 +62,9 @@ def test_example_protocol_loads() -> None:
     protocol = load_protocol(EXAMPLE)
     assert protocol.id == "contact_center_ai"
     assert protocol.version == "1.0"
-    assert protocol.sources == ("openalex", "semantic_scholar", "arxiv")
+    assert protocol.sources == ("openalex", "semantic_scholar", "arxiv", "gscholar_pop")
+    assert protocol.queries["q1"].pop_csv == "pop/q1.csv"
+    assert (EXAMPLE.parent / "pop" / "q1.csv").is_file()
     assert (protocol.year_from, protocol.year_to, protocol.language) == (
         2015,
         2025,
@@ -435,8 +430,8 @@ def test_cli_validate(monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:
     out = capsys.readouterr().out
     assert code == 0
     assert "OK: protocol 'contact_center_ai' version 1.0" in out
-    assert "2 queries x 3 sources = 6 searches; 3 seeds" in out
-    assert "not applied by semantic_scholar, arxiv" in out
+    assert "2 queries x 4 sources = 8 searches; 3 seeds" in out
+    assert "not applied by semantic_scholar, arxiv, gscholar_pop" in out
 
 
 def test_cli_validate_invalid(
@@ -467,17 +462,12 @@ def test_cli_queries_text_and_json(
 
 
 def test_cli_queries_unknown_source(
-    monkeypatch: pytest.MonkeyPatch, capsys: Any
+    monkeypatch: pytest.MonkeyPatch, capsys: Any, tmp_path: Path
 ) -> None:
     """Asking for a source the protocol does not search is an error."""
-    args = (
-        "protocol",
-        "queries",
-        "--protocol",
-        str(EXAMPLE),
-        "--source",
-        "gscholar_pop",
-    )
+    path = tmp_path / "p.yaml"
+    path.write_text(yaml.safe_dump(minimal(sources=["openalex"])), "utf-8")
+    args = ("protocol", "queries", "--protocol", str(path), "--source", "arxiv")
     assert run_cli(monkeypatch, *args) == 1
     assert "not in protocol sources" in capsys.readouterr().err
 

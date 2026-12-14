@@ -1,7 +1,6 @@
 """CSV data loader for Publish or Perish exports."""
 
 from pathlib import Path
-from typing import Dict, Any
 import pandas as pd
 
 
@@ -121,39 +120,3 @@ class PublishOrPerishLoader:
             df_clean = df_clean[df_clean[title_col] != "nan"]
 
         return df_clean
-
-    def get_basic_stats(self, df: pd.DataFrame) -> Dict[str, Any]:
-        """Get basic statistics about the loaded dataset."""
-        stats = {
-            "total_papers": len(df),
-            "date_range": {},
-            "citation_stats": {},
-            "top_sources": {},
-        }
-
-        # Year statistics
-        year_col = "year" if "year" in df.columns else "Year"
-        if year_col in df.columns and not df[year_col].isna().all():
-            valid_years = df[year_col].dropna()
-            stats["date_range"] = {
-                "min_year": int(valid_years.min()),
-                "max_year": int(valid_years.max()),
-                "year_distribution": valid_years.value_counts().sort_index().to_dict(),
-            }
-
-        # Citation statistics
-        cites_col = "citations" if "citations" in df.columns else "Cites"
-        if cites_col in df.columns:
-            stats["citation_stats"] = {
-                "total_citations": int(df[cites_col].sum()),
-                "mean_citations": float(df[cites_col].mean()),
-                "median_citations": float(df[cites_col].median()),
-                "max_citations": int(df[cites_col].max()),
-            }
-
-        # Top sources
-        source_col = "source" if "source" in df.columns else "Source"
-        if source_col in df.columns:
-            stats["top_sources"] = df[source_col].value_counts().head(10).to_dict()
-
-        return stats
