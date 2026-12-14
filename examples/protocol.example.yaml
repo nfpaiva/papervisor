@@ -65,3 +65,13 @@ seeds:
   - https://doi.org/10.1145/2237827.2237832
   - title: Adaptive call center workforce management with deep neural network and reinforcement learning
     year: 2022
+
+# Papers known to be relevant BEFORE searching (an earlier review, an expert,
+# a key paper), written like seeds. Used only by the seed check (#52):
+#   papervisor protocol check-seeds --protocol examples/protocol.example.yaml --out ~/reviews/contact_center
+# Without this list the check tests the seeds, which is weaker when they were
+# found in these very search results.
+# validation:
+#   - 10.1000/your.known.paper
+#   - title: The title of a paper known to be relevant
+#     year: 2002

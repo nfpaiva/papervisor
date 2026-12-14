@@ -19,7 +19,8 @@ PER_PAGE = 200
 MAX_PAGE_PAGING_RESULTS = 10_000
 SELECT = (
     "id,doi,display_name,publication_year,authorships,primary_location,"
-    "best_oa_location,open_access,cited_by_count,type,abstract_inverted_index"
+    "best_oa_location,open_access,cited_by_count,type,abstract_inverted_index,"
+    "language"
 )
 
 

@@ -236,6 +236,46 @@ def test_seed_errors(seed: Any, message: str) -> None:
     assert any(e.startswith(message) for e in errors), errors
 
 
+def test_validation_papers_are_parsed_like_seeds() -> None:
+    """``validation`` takes DOIs, titles and mappings, apart from ``seeds``."""
+    protocol = parse_protocol(
+        minimal(
+            seeds=["10.1000/seed"],
+            validation=[
+                "https://doi.org/10.1145/ABC",
+                "A known paper",
+                {"title": "Another known paper", "year": 2019},
+            ],
+        )
+    )
+    assert protocol.seeds == (Seed(doi="10.1000/seed"),)
+    assert protocol.validation == (
+        Seed(doi="10.1145/abc"),
+        Seed(title="A known paper"),
+        Seed(title="Another known paper", year=2019),
+    )
+    assert parse_protocol(minimal()).validation == ()
+
+
+@pytest.mark.parametrize(
+    "value, message",
+    [
+        (["10.1000/ok", {"doi": "nope"}], "validation[1].doi: 'nope' is not a DOI"),
+        ([{"title": "x", "url": "y"}], "validation[0]: unknown key 'url'"),
+        ("10.1000/x", "validation: must be a list of DOIs or titles"),
+    ],
+)
+def test_validation_errors(value: Any, message: str) -> None:
+    """Invalid validation entries are reported under ``validation``."""
+    errors = errors_of(minimal(validation=value))
+    assert any(e.startswith(message) for e in errors), errors
+
+
+def test_legacy_protocol_has_no_validation_papers() -> None:
+    """A legacy search_queries.yaml has no validation list."""
+    assert load_protocol(DEMO_LEGACY).validation == ()
+
+
 @pytest.mark.parametrize(
     "value, expected",
     [
@@ -432,6 +472,18 @@ def test_cli_validate(monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:
     assert "OK: protocol 'contact_center_ai' version 1.0" in out
     assert "2 queries x 4 sources = 8 searches; 3 seeds" in out
     assert "not applied by semantic_scholar, arxiv, gscholar_pop" in out
+
+
+def test_cli_validate_counts_validation_papers(
+    monkeypatch: pytest.MonkeyPatch, capsys: Any, tmp_path: Path
+) -> None:
+    """``protocol validate`` says how many validation papers there are."""
+    path = tmp_path / "p.yaml"
+    data = minimal(seeds=["10.1000/a"], validation=["10.1000/b", "A title"])
+    path.write_text(yaml.safe_dump(data), "utf-8")
+    code = run_cli(monkeypatch, "protocol", "validate", "--protocol", str(path))
+    assert code == 0
+    assert "1 seeds; 2 validation papers" in capsys.readouterr().out
 
 
 def test_cli_validate_invalid(

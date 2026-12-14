@@ -9,6 +9,7 @@ Papervisor is designed as a stepwise, user-in-the-loop workflow. Each step is a 
 
 - 📋 **Review protocol**: one YAML file describes the search: sources, years, language, blocks of synonyms, queries and seed papers.
 - 🔎 **Searches**: OpenAlex, Semantic Scholar and arXiv are searched directly; Publish or Perish (Google Scholar) exports are imported.
+- 🎯 **Seed check**: does the search find the papers you knew to be relevant? If not, which block or filter ruled them out.
 - 🔄 **Deduplication**: every run merges into one corpus (`corpus.jsonl`) where each work has a stable `record_id`.
 - 🌱 **Snowballing**: the references and citations of included papers and seeds are added to the corpus.
 - 📥 **Full texts**: PDFs are found and downloaded, or given as a link or a file, and their text is extracted.
@@ -100,6 +101,27 @@ Each merged record takes its fields from the most complete source and fills the 
 Rerun `dedupe` after every new search. Records already in the corpus are never dropped, and keep their `record_id` (an id that changed, say once a DOI turned up, is kept in `aliases`), their screening fields and any field another tool added. Running it twice on the same runs gives the same file.
 
 `dedupe_report.md` lists the merges between records with different ids (for spot checks), the preprint links and the possible duplicates. `dedupe_report.json` has the same data, with the counts, for tools.
+
+#### Checking the search against known papers
+
+```bash
+# Is each paper known to be relevant found by the latest searches? (--fail-on-miss: exit 1 if not)
+papervisor protocol check-seeds --protocol path/to/protocol.yaml --out ~/reviews/my_review
+```
+
+List the papers you knew to be relevant **before** searching (from an earlier review, an expert, a key paper) under `validation` in the protocol, written like `seeds`. Without that list the `seeds` are checked instead. That check is weaker: a seed you found by reading these very results tests nothing.
+
+Each paper is looked for, by DOI and then by title and year (dedupe's rules), in the latest successful run of every query and source. The report is a table with one row per paper and one column per query and source, then **found by at least one search: N of M**. It is printed and written to `seed_check.md` and `seed_check.json` in `--out`, and ends with a sentence for the methods section. A column whose query was edited since its run is flagged, so you can search again.
+
+For a paper no search found, the report says what it can about why:
+
+- **Blocks:** a block of a query with none of its terms in the paper's title or abstract. Terms are matched as whole words, while the sources also match word stems, so treat this as a lead.
+- **Filters:** a year outside `year_from`-`year_to`, or a language other than `language` (OpenAlex only).
+- **Result cap:** a query and source that returned `max_results` records may have ranked the paper below the cap.
+- **Indexing:** OpenAlex does not have the paper (by DOI or title). With `--lookup`, Semantic Scholar is asked too.
+- Otherwise the cause is unknown.
+
+The title, abstract and language come from the corpus (if snowballing added the paper) and from one OpenAlex lookup per missed paper. `--offline` skips the lookup.
 
 #### Screening decisions and PRISMA counts
 
