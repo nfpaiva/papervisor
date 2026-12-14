@@ -164,7 +164,7 @@ The years and language go in each source's own filters, and the output says when
 
 Google Scholar has no API, so papervisor cannot search it. Instead:
 
-1. Copy the `gscholar_pop` query that `papervisor protocol queries --source gscholar_pop` prints.
+1. Copy the `gscholar_pop` query that `papervisor protocol queries --protocol examples/protocol.example.yaml --source gscholar_pop` prints.
 2. In [Publish or Perish](https://harzing.com/resources/publish-or-perish), run it as a Google Scholar search, with the same years and maximum number of results.
 3. Export the results as CSV, and save the file next to the protocol, for example `pop/q1.csv`.
 4. Set the query's `pop_csv` to that path. `papervisor search` then imports the file as that query's Google Scholar results.
@@ -340,7 +340,7 @@ Here:
 
 ## 11. Beyond the browser
 
-The browser and the commands work on the same files, `corpus.jsonl` and `prisma.json`, so you can mix them. A command run while the server is up shows in the browser at once. The [README](../README.md) describes each command in full.
+The browser and the commands work on the same files, `corpus.jsonl` and `prisma.json`, so you can mix them. A command run while the server is up shows in the browser on the next page you open; reload a page that was already open to see it. The [README](../README.md) describes each command in full.
 
 | To | Run |
 |---|---|
