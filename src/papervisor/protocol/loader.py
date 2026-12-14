@@ -37,6 +37,7 @@ TOP_LEVEL_KEYS = frozenset(
         "blocks",
         "queries",
         "seeds",
+        "validation",
     }
 )
 QUERY_KEYS = frozenset({"blocks", "raw", "rq", "title", "max_results", "pop_csv"})
@@ -81,7 +82,8 @@ def parse_protocol(data: Mapping[str, Any], origin: str = "<protocol>") -> Proto
         year_to=_parse_year(data.get("year_to"), "year_to", errors),
         language=_parse_language(data.get("language"), errors),
         max_results_per_query=max_results or DEFAULT_MAX_RESULTS,
-        seeds=_parse_seeds(data.get("seeds"), errors),
+        seeds=_parse_seeds(data.get("seeds"), "seeds", errors),
+        validation=_parse_seeds(data.get("validation"), "validation", errors),
     )
     _check_year_range(protocol, errors)
     errors.raise_if_any(origin)
@@ -373,14 +375,14 @@ def _parse_text_list(value: Any, where: str, errors: ErrorCollector) -> tuple[st
     return tuple(labels)
 
 
-def _parse_seeds(value: Any, errors: ErrorCollector) -> tuple[Seed, ...]:
-    """Return the snowballing seeds."""
+def _parse_seeds(value: Any, key: str, errors: ErrorCollector) -> tuple[Seed, ...]:
+    """Return the known papers listed under ``key`` (seeds or validation)."""
     if value is None:
         return ()
     if not isinstance(value, list):
-        errors.add("seeds", "must be a list of DOIs or titles")
+        errors.add(key, "must be a list of DOIs or titles")
         return ()
-    seeds = (_parse_seed(item, f"seeds[{i}]", errors) for i, item in enumerate(value))
+    seeds = (_parse_seed(item, f"{key}[{i}]", errors) for i, item in enumerate(value))
     return tuple(seed for seed in seeds if seed is not None)
 
 

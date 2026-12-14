@@ -1,10 +1,11 @@
-"""``papervisor protocol`` subcommands: validate a protocol, show its queries."""
+"""``papervisor protocol`` subcommands: validate, show queries, check seeds."""
 
 import argparse
 import json
 import sys
 from typing import Any
 
+from ..seedcheck.commands import register_check_seeds_parser, run_check_seeds_command
 from .loader import load_protocol
 from .model import SUPPORTED_SOURCES, Protocol
 from .queries import SourceQuery, build_source_queries, run_metadata
@@ -37,10 +38,13 @@ def register_protocol_parser(subparsers: Any) -> None:
     queries.add_argument(
         "--json", action="store_true", help="Print JSON, as stored in run.json"
     )
+    register_check_seeds_parser(commands, PROTOCOL_HELP)
 
 
 def run_protocol_command(args: argparse.Namespace) -> int:
     """Run a ``protocol`` subcommand and return the process exit code."""
+    if args.protocol_command == "check-seeds":
+        return run_check_seeds_command(args)
     try:
         protocol = load_protocol(args.protocol)
         if args.protocol_command == "validate":
@@ -59,11 +63,15 @@ def run_protocol_command(args: argparse.Namespace) -> int:
 def _summary(protocol: Protocol) -> str:
     """Describe a valid protocol in a few lines."""
     query_count, source_count = len(protocol.queries), len(protocol.sources)
+    validation = (
+        f"; {len(protocol.validation)} validation papers" if protocol.validation else ""
+    )
     lines = [
         f"OK: protocol '{protocol.id}' version {protocol.version} "
         f"({protocol.format})",
         f"  {query_count} queries x {source_count} sources = "
-        f"{query_count * source_count} searches; {len(protocol.seeds)} seeds",
+        f"{query_count * source_count} searches; {len(protocol.seeds)} seeds"
+        f"{validation}",
         f"  sources: {', '.join(protocol.sources)}",
     ]
     skipped = [q.source for q in build_source_queries(protocol) if q.not_applied]

@@ -17,7 +17,11 @@ FORMAT_LEGACY = "legacy_search_queries"
 
 @dataclass(frozen=True)
 class Seed:
-    """A known publication to start snowballing from: a DOI or a title."""
+    """A known publication, given by a DOI or a title (and maybe a year).
+
+    Used for the protocol's ``seeds`` (snowball starting points) and its
+    ``validation`` papers (known in advance, for the seed check, #52).
+    """
 
     doi: Optional[str] = None
     title: Optional[str] = None
@@ -59,6 +63,7 @@ class Protocol:
     language: Optional[str] = None
     max_results_per_query: int = DEFAULT_MAX_RESULTS
     seeds: tuple[Seed, ...] = ()
+    validation: tuple[Seed, ...] = ()
     title: Optional[str] = None
     format: str = FORMAT_PROTOCOL
 
