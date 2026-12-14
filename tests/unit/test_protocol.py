@@ -271,6 +271,32 @@ def test_validation_errors(value: Any, message: str) -> None:
     assert any(e.startswith(message) for e in errors), errors
 
 
+def test_research_questions_are_parsed() -> None:
+    """Research questions map a query's rq tag to the question's text."""
+    protocol = parse_protocol(
+        minimal(research_questions={"RQ1": "  How are  calls routed?  "})
+    )
+    assert protocol.research_questions == {"RQ1": "How are calls routed?"}
+    assert parse_protocol(minimal()).research_questions == {}
+
+
+@pytest.mark.parametrize(
+    "value, message",
+    [
+        (["RQ1"], "research_questions: must map each tag to its text"),
+        ({"RQ1": ""}, "research_questions.RQ1: must be the question's text"),
+        (
+            {"RQ2": "Another question"},
+            "queries.q1.rq: 'RQ1' is not in research_questions",
+        ),
+    ],
+)
+def test_research_question_errors(value: Any, message: str) -> None:
+    """Bad research questions, and rq tags they do not define, are reported."""
+    errors = errors_of(minimal(research_questions=value))
+    assert any(e.startswith(message) for e in errors), errors
+
+
 def test_legacy_protocol_has_no_validation_papers() -> None:
     """A legacy search_queries.yaml has no validation list."""
     assert load_protocol(DEMO_LEGACY).validation == ()
@@ -470,7 +496,7 @@ def test_cli_validate(monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:
     out = capsys.readouterr().out
     assert code == 0
     assert "OK: protocol 'contact_center_ai' version 1.0" in out
-    assert "2 queries x 4 sources = 8 searches; 3 seeds" in out
+    assert "2 queries x 4 sources = 8 searches; 3 seeds; 2 research questions" in out
     assert "not applied by semantic_scholar, arxiv, gscholar_pop" in out
 
 

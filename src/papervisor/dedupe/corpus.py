@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterator, List
 
+from ..runkinds import WITHOUT_RECORDS
 from ..search.arxiv import arxiv_doi
 
 CORPUS_JSONL = "corpus.jsonl"
@@ -55,6 +56,8 @@ def load_runs(out_dir: Path, protocol_id: str) -> RunRecords:
             result.skipped.append(run_dir.name)
             continue
         meta = json.loads(run_json.read_text(encoding="utf-8"))
+        if meta.get("kind") in WITHOUT_RECORDS:
+            continue
         run_protocol = (meta.get("protocol") or {}).get("id")
         if run_protocol != protocol_id:
             foreign.append(f"{run_dir.name} (protocol {run_protocol!r})")

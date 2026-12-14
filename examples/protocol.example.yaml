@@ -12,6 +12,12 @@ id: contact_center_ai          # letters, digits, '_', '.', '-'
 version: "1.0"                 # bump when the search strategy changes
 title: AI for real-time decisions in contact centers
 
+# The questions the queries answer; a query's rq tags must be listed here.
+# Sent with the protocol to 'papervisor protocol review' (#51).
+research_questions:
+  RQ1: How is AI used for real-time decisions in contact centers?
+  RQ2: Which AI methods are used in contact centers, and for what?
+
 sources: [openalex, semantic_scholar, arxiv, gscholar_pop]   # gscholar_pop imports Publish or Perish exports
 year_from: 2015                # optional; either end may be left open
 year_to: 2025

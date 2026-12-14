@@ -32,6 +32,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+llm = [
+    "anthropic>=2.20,<3",  # LLM features: search review (#51)
+]
 dev = [
     "pytest>=8.2.2",
     "pytest-cov>=4.0.0",

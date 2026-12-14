@@ -38,6 +38,7 @@ TOP_LEVEL_KEYS = frozenset(
         "queries",
         "seeds",
         "validation",
+        "research_questions",
     }
 )
 QUERY_KEYS = frozenset({"blocks", "raw", "rq", "title", "max_results", "pop_csv"})
@@ -84,8 +85,12 @@ def parse_protocol(data: Mapping[str, Any], origin: str = "<protocol>") -> Proto
         max_results_per_query=max_results or DEFAULT_MAX_RESULTS,
         seeds=_parse_seeds(data.get("seeds"), "seeds", errors),
         validation=_parse_seeds(data.get("validation"), "validation", errors),
+        research_questions=_parse_research_questions(
+            data.get("research_questions"), errors
+        ),
     )
     _check_year_range(protocol, errors)
+    _check_rq_tags(protocol, errors)
     errors.raise_if_any(origin)
     return protocol
 
@@ -360,6 +365,36 @@ def _parse_raw(
     if missing:
         errors.add(where, f"no query string for {', '.join(missing)}")
     return raw
+
+
+def _parse_research_questions(value: Any, errors: ErrorCollector) -> dict[str, str]:
+    """Return the research questions: tag (as in a query's ``rq``) to its text."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        errors.add(
+            "research_questions", 'must map each tag to its text, e.g. RQ1: "..."'
+        )
+        return {}
+    questions: dict[str, str] = {}
+    for tag, text in value.items():
+        if isinstance(text, str) and text.strip():
+            questions[str(tag).strip()] = " ".join(text.split())
+        else:
+            errors.add(f"research_questions.{tag}", "must be the question's text")
+    return questions
+
+
+def _check_rq_tags(protocol: Protocol, errors: ErrorCollector) -> None:
+    """Report query rq tags missing from ``research_questions``, when it is given."""
+    if not protocol.research_questions:
+        return
+    for query in protocol.queries.values():
+        for tag in query.rq:
+            if tag not in protocol.research_questions:
+                errors.add(
+                    f"queries.{query.id}.rq", f"{tag!r} is not in research_questions"
+                )
 
 
 def _parse_text_list(value: Any, where: str, errors: ErrorCollector) -> tuple[str, ...]:

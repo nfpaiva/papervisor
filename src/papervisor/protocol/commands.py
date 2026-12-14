@@ -1,10 +1,15 @@
-"""``papervisor protocol`` subcommands: validate, show queries, check seeds."""
+"""``papervisor protocol`` subcommands: validate, queries, check seeds, review."""
 
 import argparse
 import json
 import sys
 from typing import Any
 
+from ..searchreview.commands import (
+    register_review_parsers,
+    run_review_command,
+    run_review_summary_command,
+)
 from ..seedcheck.commands import register_check_seeds_parser, run_check_seeds_command
 from .loader import load_protocol
 from .model import SUPPORTED_SOURCES, Protocol
@@ -39,12 +44,17 @@ def register_protocol_parser(subparsers: Any) -> None:
         "--json", action="store_true", help="Print JSON, as stored in run.json"
     )
     register_check_seeds_parser(commands, PROTOCOL_HELP)
+    register_review_parsers(commands, PROTOCOL_HELP)
 
 
 def run_protocol_command(args: argparse.Namespace) -> int:
     """Run a ``protocol`` subcommand and return the process exit code."""
     if args.protocol_command == "check-seeds":
         return run_check_seeds_command(args)
+    if args.protocol_command == "review":
+        return run_review_command(args)
+    if args.protocol_command == "review-summary":
+        return run_review_summary_command(args)
     try:
         protocol = load_protocol(args.protocol)
         if args.protocol_command == "validate":
@@ -66,6 +76,9 @@ def _summary(protocol: Protocol) -> str:
     validation = (
         f"; {len(protocol.validation)} validation papers" if protocol.validation else ""
     )
+    questions = len(protocol.research_questions)
+    if questions:
+        validation += f"; {questions} research questions"
     lines = [
         f"OK: protocol '{protocol.id}' version {protocol.version} "
         f"({protocol.format})",

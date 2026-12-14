@@ -64,6 +64,7 @@ class Protocol:
     max_results_per_query: int = DEFAULT_MAX_RESULTS
     seeds: tuple[Seed, ...] = ()
     validation: tuple[Seed, ...] = ()
+    research_questions: Mapping[str, str] = field(default_factory=dict)
     title: Optional[str] = None
     format: str = FORMAT_PROTOCOL
 
