@@ -22,6 +22,7 @@ from papervisor.searchreview import (
     summarize,
     user_content,
 )
+from papervisor.searchreview.runner import _free_paths
 from papervisor.seedcheck import latest_results
 
 NOW = datetime(2026, 12, 14, 9, 30, 0, tzinfo=timezone.utc)
@@ -295,6 +296,37 @@ def test_a_failed_review_is_recorded_and_writes_nothing_else(
     assert not (tmp_path / "out" / "reviews").exists()
 
 
+def test_an_unusable_answer_is_kept_in_the_run(tmp_path: Path) -> None:
+    """A refusal comes with the message as received: run.json keeps it."""
+    refused = LLMResponse(
+        text="",
+        model="claude-opus-5",
+        stop_reason="refusal",
+        usage={"input_tokens": 900, "output_tokens": 3},
+        raw={"id": "msg_2", "stop_reason": "refusal"},
+    )
+    error = LLMError("the model declined the request (category: cyber)", refused)
+    result = review(tmp_path, FakeClient(error=error))
+    run = json.loads((result.run_dir / "run.json").read_text("utf-8"))
+    assert "declined" in run["error"]
+    assert run["response"] == {
+        "model": "claude-opus-5",
+        "stop_reason": "refusal",
+        "usage": {"input_tokens": 900, "output_tokens": 3},
+        "raw": {"id": "msg_2", "stop_reason": "refusal"},
+    }
+
+
+def test_report_names_are_reserved_when_chosen(tmp_path: Path) -> None:
+    """Two reviews choosing names at once get different files."""
+    reviews = tmp_path / "reviews"
+    first = _free_paths(reviews, NOW)
+    second = _free_paths(reviews, NOW)
+    assert first[0].name == "search_review_2026-12-14.md"
+    assert second[0].name == "search_review_2026-12-14-2.md"
+    assert second[1].name == "search_review_2026-12-14-2.decisions.yaml"
+
+
 def test_review_runs_are_not_searches(tmp_path: Path) -> None:
     """Dedupe and the seed check ignore a search review's run folder."""
     result = review(tmp_path)
@@ -337,6 +369,23 @@ def test_each_new_term_is_counted_on_each_query_using_the_block() -> None:
         ("q2", "call centre", 100, 130, 30),
     ]
     assert len(calls) == 4
+
+
+def test_raw_queries_without_an_openalex_string_do_not_stop_the_counts() -> None:
+    """Only the queries using the block are built for OpenAlex."""
+    queries = dict(protocol_data()["queries"])
+    queries["q3"] = {"raw": {"semantic_scholar": "contact center routing"}}
+    protocol = parse_protocol(
+        protocol_data(sources=["semantic_scholar"], queries=queries)
+    )
+    answer = parse_review(
+        json.dumps({"overall": "", "suggestions": [suggestion(terms=["call centre"])]})
+    )
+    counts = count_terms(protocol, answer.suggestions, fake_count([]))
+    assert [(r.query_id, r.extra) for r in counts["S1"].rows] == [
+        ("q1", 30),
+        ("q2", 30),
+    ]
 
 
 def test_terms_that_cannot_be_counted_are_noted() -> None:
