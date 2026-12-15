@@ -297,6 +297,63 @@ def test_research_question_errors(value: Any, message: str) -> None:
     assert any(e.startswith(message) for e in errors), errors
 
 
+CRITERIA = {
+    "include": {"IC1": "  Uses AI   in a contact center  "},
+    "exclude": {"EC1": "Not about contact centers", "EC2": "No evaluation"},
+}
+
+
+def test_criteria_are_parsed_with_a_version() -> None:
+    """Criteria map codes to their text; the version follows the text."""
+    criteria = parse_protocol(minimal(criteria=CRITERIA)).criteria
+    assert criteria.include == {"IC1": "Uses AI in a contact center"}
+    assert criteria.codes == ("IC1", "EC1", "EC2")
+    assert criteria.version.startswith("c-") and len(criteria.version) == 10
+    reordered = {
+        "exclude": dict(reversed(CRITERIA["exclude"].items())),
+        "include": CRITERIA["include"],
+    }
+    assert parse_protocol(minimal(criteria=reordered)).criteria.version == (
+        criteria.version
+    )
+    reworded = {**CRITERIA, "exclude": {**CRITERIA["exclude"], "EC2": "No data"}}
+    assert parse_protocol(minimal(criteria=reworded)).criteria.version != (
+        criteria.version
+    )
+    assert not parse_protocol(minimal()).criteria
+
+
+@pytest.mark.parametrize(
+    "value, message",
+    [
+        (["EC1"], "criteria: must have 'include' and 'exclude'"),
+        ({"include": {"IC1": "x"}}, "criteria.exclude: must list at least one"),
+        ({"exclude": {"EC1": ""}}, "criteria.exclude.EC1: must be the criterion's"),
+        ({"exclude": ["EC1"]}, "criteria.exclude: must map each code"),
+        ({"exclude": {"E C1": "x"}}, "criteria.exclude.E C1: code must start"),
+        ({"exclude": {"EC1": "x"}, "other": {}}, "criteria: unknown key 'other'"),
+        (
+            {"include": {"C1": "x"}, "exclude": {"C1": "y"}},
+            "criteria.exclude.C1: is also an inclusion criterion",
+        ),
+    ],
+)
+def test_criteria_errors(value: Any, message: str) -> None:
+    """Badly written criteria are reported."""
+    errors = errors_of(minimal(criteria=value))
+    assert any(e.startswith(message) for e in errors), errors
+
+
+def test_validate_counts_the_criteria(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """protocol validate shows how many criteria there are, and their version."""
+    path = tmp_path / "protocol.yaml"
+    path.write_text(yaml.safe_dump(minimal(criteria=CRITERIA)), encoding="utf-8")
+    assert run_cli(monkeypatch, "protocol", "validate", "--protocol", str(path)) == 0
+    assert "criteria 1 include, 2 exclude (c-" in capsys.readouterr().out
+
+
 def test_legacy_protocol_has_no_validation_papers() -> None:
     """A legacy search_queries.yaml has no validation list."""
     assert load_protocol(DEMO_LEGACY).validation == ()

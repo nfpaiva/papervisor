@@ -15,7 +15,7 @@ Papervisor is designed as a stepwise, user-in-the-loop workflow. Each step is a 
 - 🌱 **Snowballing**: the references and citations of included papers and seeds are added to the corpus.
 - 📥 **Full texts**: PDFs are found and downloaded, or given as a link or a file, and their text is extracted.
 - 🌐 **Screening in the browser**: decide at title/abstract and full text, with a history of every decision and the PRISMA 2020 counts.
-- 🤖 **(Upcoming) LLM-Powered PDF Filtering**: This step will leverage large language models (LLMs) to analyze extracted PDF abstracts and flag candidates to keep or exclude from the literature review, providing an explanation for each outcome.
+- 🤖 **LLM second screener**: an LLM screens every title and abstract against the protocol's criteria, next to you; your decision is always the final one.
 
 Each step is transparent and user-driven, so you always know what’s happening and can intervene as needed.
 
@@ -194,6 +194,27 @@ A record's `screen_*` fields show its latest decision at the furthest stage reac
 - **Included:** studies included.
 
 `papervisor export` rewrites `corpus.csv` after another tool has edited `corpus.jsonl`. It also flags invalid screening values (exit status 1) and, with `--to`, writes a copy elsewhere.
+
+#### An LLM as second screener
+
+```bash
+# See the prompt, the number of records and a rough cost; nothing is sent
+papervisor screen --protocol path/to/protocol.yaml --out ~/reviews/my_review --dry-run
+
+# Try a few records first, then screen the rest (a rerun skips records already answered)
+papervisor screen --protocol path/to/protocol.yaml --out ~/reviews/my_review --limit 20
+papervisor screen --protocol path/to/protocol.yaml --out ~/reviews/my_review
+```
+
+Many reviews have two people screen every record and settle their disagreements. Here one of the two is an LLM, so it adds a check instead of replacing a person: it can catch records excluded too quickly, and it never decides a record. This follows the 2025 position of Cochrane, the Campbell Collaboration, JBI and CEE on AI in evidence synthesis: the reviewers stay accountable for every decision and report the tool's use.
+
+- **Criteria:** list the inclusion and exclusion criteria under `criteria` in the protocol, each a code (`IC1`, `EC2`...) and one sentence (see [the example](examples/protocol.example.yaml)). The LLM screens against that text, and every answer records its `criteria_version`, which changes whenever the wording does.
+- **What it answers:** for each record, `include`, `exclude` (naming the exclusion criterion) or `borderline`, with a short reason. It is told to answer `borderline` when unsure, since a wrong exclusion is the costly error. An answer that names no valid criterion is an error, kept in the run and retried by the next run.
+- **Where it goes:** into the record's `llm_screen` field, never into the decisions. PRISMA, `screen_decision` and the browser's "To screen" list show only your decisions.
+- **What is sent:** each record's title, year, venue and abstract, with the criteria and a fixed instruction. Never a full text.
+- **What is kept:** a `runs/{timestamp}/` folder (`kind: llm_screening`) with the model, the effort, the prompt and criteria versions, and `responses.jsonl`: per record, the text sent and the answer as received. A rerun can give other answers, so this file is the record.
+- **Model and access:** Anthropic's Claude, `claude-opus-5-5` at effort `low` by default (`--model`, `--effort`). Install the `llm` extra and sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`. Each record is a paid API call: `--dry-run` estimates the cost first. `--workers` (default 4) sets how many records are asked about at once.
+- **Reruns:** records already answered by the same model, prompt and criteria are skipped; `--redo` asks again. Ctrl-C stops a run; the answers received so far are kept.
 
 #### Snowballing
 

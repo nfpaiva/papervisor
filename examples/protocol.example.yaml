@@ -18,6 +18,18 @@ research_questions:
   RQ1: How is AI used for real-time decisions in contact centers?
   RQ2: Which AI methods are used in contact centers, and for what?
 
+# Eligibility criteria, each a code and one sentence. Screen against them in
+# the browser; 'papervisor screen' (#49) sends them to the LLM second screener.
+# Every exclusion names the criterion it meets, so list at least one.
+criteria:
+  include:
+    IC1: Uses AI or machine learning to support decisions in a contact center
+    IC2: Reports an implementation, an experiment or a case study
+  exclude:
+    EC1: Not about contact centers or customer service operations
+    EC2: No AI or machine learning method
+    EC3: An opinion piece, editorial or position paper without evaluation
+
 sources: [openalex, semantic_scholar, arxiv, gscholar_pop]   # gscholar_pop imports Publish or Perish exports
 year_from: 2015                # optional; either end may be left open
 year_to: 2025

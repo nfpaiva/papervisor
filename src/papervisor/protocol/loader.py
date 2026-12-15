@@ -13,6 +13,7 @@ from .model import (
     OPENALEX,
     SUPPORTED_SOURCES,
     Composition,
+    Criteria,
     Protocol,
     Seed,
 )
@@ -39,8 +40,10 @@ TOP_LEVEL_KEYS = frozenset(
         "seeds",
         "validation",
         "research_questions",
+        "criteria",
     }
 )
+CRITERIA_KEYS = frozenset({"include", "exclude"})
 QUERY_KEYS = frozenset({"blocks", "raw", "rq", "title", "max_results", "pop_csv"})
 SEED_KEYS = frozenset({"doi", "title", "year"})
 
@@ -88,6 +91,7 @@ def parse_protocol(data: Mapping[str, Any], origin: str = "<protocol>") -> Proto
         research_questions=_parse_research_questions(
             data.get("research_questions"), errors
         ),
+        criteria=_parse_criteria(data.get("criteria"), errors),
     )
     _check_year_range(protocol, errors)
     _check_rq_tags(protocol, errors)
@@ -383,6 +387,47 @@ def _parse_research_questions(value: Any, errors: ErrorCollector) -> dict[str, s
         else:
             errors.add(f"research_questions.{tag}", "must be the question's text")
     return questions
+
+
+def _parse_criteria(value: Any, errors: ErrorCollector) -> Criteria:
+    """Return the eligibility criteria: ``include`` and ``exclude``, code to text.
+
+    Exclusions must be listed, since every exclusion names the criterion it
+    meets; a code may appear only once across both lists.
+    """
+    if value is None:
+        return Criteria()
+    if not isinstance(value, dict):
+        errors.add("criteria", "must have 'include' and 'exclude', each code: text")
+        return Criteria()
+    _check_keys(value, CRITERIA_KEYS, "criteria", errors)
+    include = _parse_coded_texts(value.get("include"), "criteria.include", errors)
+    exclude = _parse_coded_texts(value.get("exclude"), "criteria.exclude", errors)
+    if not exclude:
+        errors.add("criteria.exclude", "must list at least one exclusion criterion")
+    for code in include.keys() & exclude.keys():
+        errors.add(f"criteria.exclude.{code}", "is also an inclusion criterion")
+    return Criteria(include=include, exclude=exclude)
+
+
+def _parse_coded_texts(
+    value: Any, where: str, errors: ErrorCollector
+) -> dict[str, str]:
+    """Return one list of criteria: code (such as EC1) to its sentence."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        errors.add(where, 'must map each code to its text, e.g. EC1: "..."')
+        return {}
+    texts: dict[str, str] = {}
+    for code, text in value.items():
+        if not isinstance(code, str) or not SLUG_PATTERN.match(code):
+            errors.add(f"{where}.{code}", f"code {SLUG_HINT}")
+        elif isinstance(text, str) and text.strip():
+            texts[code] = " ".join(text.split())
+        else:
+            errors.add(f"{where}.{code}", "must be the criterion's text")
+    return texts
 
 
 def _check_rq_tags(protocol: Protocol, errors: ErrorCollector) -> None:
