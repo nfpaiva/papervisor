@@ -134,7 +134,7 @@ def _progress(result: ScreenResult) -> None:
 
 
 def _report(result: ScreenResult) -> int:
-    """Print what the run did; 1 if it stopped without answers."""
+    """Print what the run did; 1 if it gave no answer but failed or stopped."""
     selection = result.selection
     decisions = ", ".join(
         f"{result.decisions[d]} {d}" for d in ("include", "exclude", "borderline")
@@ -159,8 +159,8 @@ def _report(result: ScreenResult) -> int:
     print(f"Run: {result.run_dir / RESPONSES}")
     if result.stopped:
         print(f"Stopped: {result.stopped}", file=sys.stderr)
-        return 1 if not result.decisions else 0
-    return 0
+    failed = result.stopped or result.errors
+    return 1 if failed and not result.decisions else 0
 
 
 def _positive(text: str) -> int:

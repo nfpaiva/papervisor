@@ -334,7 +334,15 @@ def test_criteria_are_parsed_with_a_version() -> None:
         ({"exclude": {"EC1": "x"}, "other": {}}, "criteria: unknown key 'other'"),
         (
             {"include": {"C1": "x"}, "exclude": {"C1": "y"}},
-            "criteria.exclude.C1: is also an inclusion criterion",
+            "criteria.exclude.C1: repeats criteria.include.C1",
+        ),
+        (
+            {"include": {"C1": "x"}, "exclude": {"c1": "y"}},
+            "criteria.exclude.c1: repeats criteria.include.C1 (codes ignore case)",
+        ),
+        (
+            {"exclude": {"EC1": "x", "ec1": "y"}},
+            "criteria.exclude.ec1: repeats criteria.exclude.EC1",
         ),
     ],
 )

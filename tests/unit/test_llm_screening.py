@@ -288,6 +288,31 @@ def test_a_rerun_skips_answered_records_unless_redo_or_changed(
     assert len(client.requests) == 2
 
 
+def test_a_record_whose_text_changed_is_asked_again(tmp_path: Path) -> None:
+    """An abstract found later, or a reworded question, makes the answer stale."""
+    write_corpus(tmp_path, [record("t:a", abstract=None), record("t:b")])
+    first = screen(tmp_path)
+    entry = read_corpus(tmp_path)["t:a"]["llm_screen"]["title_abstract"]
+    assert entry["title_only"] and entry["input"].startswith("i-")
+    line = json.loads((first.run_dir / "responses.jsonl").read_text().splitlines()[0])
+    assert line["input"] in {
+        r["llm_screen"]["title_abstract"]["input"]
+        for r in read_corpus(tmp_path).values()
+    }
+    corpus = read_corpus(tmp_path)
+    corpus["t:a"]["abstract"] = "Found by a later search."  # as dedupe enriches it
+    write_corpus(tmp_path, list(corpus.values()))
+    client = FakeClient()
+    screen(tmp_path, client)
+    assert [json.loads(r.user)["title"] for r in client.requests] == ["Paper t:a"]
+    reworded = parse_protocol(
+        protocol_data(research_questions={"RQ1": "How is AI used in call centers?"})
+    )
+    client = FakeClient()
+    run_screening(reworded, tmp_path / "protocol.yaml", tmp_path, client, now=NOW)
+    assert len(client.requests) == 2
+
+
 def test_only_records_found_by_a_search_or_snowballing_are_screened(
     tmp_path: Path,
 ) -> None:
@@ -356,6 +381,49 @@ def test_the_run_stops_when_every_first_request_fails(tmp_path: Path) -> None:
     assert len(client.requests) < 20
     run = json.loads((result.run_dir / "run.json").read_text())
     assert run["stopped"] == result.stopped
+
+
+def test_requests_already_sent_are_kept_when_the_run_stops(tmp_path: Path) -> None:
+    """After a give-up, the requests in flight are still logged and counted."""
+    write_corpus(tmp_path, [record(f"t:{n}") for n in range(40)])
+
+    def reply(request: LLMRequest) -> Any:
+        time.sleep(0.02)
+        return LLMError("no Anthropic credentials found")
+
+    client = FakeClient(reply)
+    result = screen(tmp_path, client, workers=4)
+    assert result.stopped and len(client.requests) < 40
+    lines = (result.run_dir / "responses.jsonl").read_text().splitlines()
+    assert len(lines) == len(client.requests) == len(result.errors)
+
+
+def test_ctrl_c_keeps_the_answers_already_sent(tmp_path: Path) -> None:
+    """An interrupted run waits for the requests in flight and saves them."""
+    write_corpus(tmp_path, [record(f"t:{n}") for n in range(40)])
+
+    def reply(request: LLMRequest) -> Any:
+        time.sleep(0.02)
+        return answer()
+
+    interrupted: List[bool] = []
+
+    def progress(result: Any) -> None:
+        if not interrupted:
+            interrupted.append(True)
+            raise KeyboardInterrupt
+
+    client = FakeClient(reply)
+    path = tmp_path / "protocol.yaml"
+    path.write_text(yaml.safe_dump(protocol_data()), encoding="utf-8")
+    settings = ScreenSettings(workers=4)
+    result = run_screening(
+        PROTOCOL, path, tmp_path, client, settings, now=NOW, progress=progress
+    )
+    assert result.stopped == "interrupted" and len(client.requests) < 40
+    assert sum(result.decisions.values()) == len(client.requests)
+    answered = [r for r in read_corpus(tmp_path).values() if r["llm_screen"]]
+    assert len(answered) == len(client.requests)
 
 
 def test_screening_needs_criteria(tmp_path: Path) -> None:
@@ -446,6 +514,17 @@ def test_the_command_screens_and_reports(
     assert "responses.jsonl" in out
     (request,) = client.requests
     assert (request.model, request.effort) == ("claude-sonnet-5-5", "medium")
+
+
+def test_a_run_with_only_errors_fails(
+    monkeypatch: pytest.MonkeyPatch, capsys: Any, tmp_path: Path
+) -> None:
+    """Too few records to give up on, but no answer: the exit status says so."""
+    write_corpus(tmp_path, [record("t:a"), record("t:b")])
+    client = FakeClient(lambda request: LLMError("no Anthropic credentials found"))
+    monkeypatch.setattr("papervisor.llmscreen.commands.make_client", lambda: client)
+    assert run_cli(monkeypatch, *cli_args(tmp_path), "--limit", "1") == 1
+    assert "1 errors" in capsys.readouterr().out
 
 
 def test_the_command_reports_problems(

@@ -13,9 +13,12 @@ run folder, as a search is::
 
 A rerun can give other answers, so responses.jsonl is the record of what
 was answered. Answers reach the corpus every few records, under the corpus
-lock, so a stopped run loses little and a rerun skips what is answered.
+lock, so a stopped run loses little and a rerun skips what is answered. Each
+answer keeps a fingerprint of the text it was given: when that text changes
+(an abstract found later, a reworded question) the record is asked again.
 """
 
+import hashlib
 import json
 import threading
 from collections import Counter
@@ -23,7 +26,7 @@ from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Set
 
 from .. import __version__
 from ..corpus.decisions import load_corpus, record_index
@@ -120,13 +123,13 @@ def select_records(
 ) -> Selection:
     """Records found by a search or snowballing, not yet answered.
 
-    An answer counts as given when it was made at this stage with the same
-    model, prompt version and criteria version; ``redo`` asks again anyway.
+    An answer counts as given when it was made at this stage by the same
+    model, from the same text (prompt, criteria and record, as fingerprinted
+    by ``input_fingerprint``); ``redo`` asks again anyway.
     """
-    version = protocol.criteria.version
     screenable = [r for r in records if r.get("found_by") or r.get("snowball")]
     todo = [
-        r for r in screenable if settings.redo or not _answered(r, settings, version)
+        r for r in screenable if settings.redo or not _answered(r, protocol, settings)
     ]
     answered = len(screenable) - len(todo)
     if settings.limit is not None:
@@ -134,15 +137,23 @@ def select_records(
     return Selection(todo=todo, screenable=len(screenable), answered_before=answered)
 
 
-def _answered(record: Dict[str, Any], settings: ScreenSettings, version: str) -> bool:
-    """Whether the record has an answer from this model, prompt and criteria."""
+def _answered(
+    record: Dict[str, Any], protocol: Protocol, settings: ScreenSettings
+) -> bool:
+    """Whether this model has answered from the text it would be sent now."""
     entry = (record.get(LLM_SCREEN) or {}).get(settings.stage)
     return (
         isinstance(entry, dict)
         and entry.get("model") == settings.model
-        and entry.get("prompt_version") == PROMPT_VERSION
-        and entry.get("criteria_version") == version
+        and entry.get("input")
+        == input_fingerprint(build_request(protocol, record, settings))
     )
+
+
+def input_fingerprint(request: LLMRequest) -> str:
+    """A short hash of the text a request sends: its system prompt and record."""
+    text = json.dumps([request.system, request.user], ensure_ascii=False)
+    return "i-" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 def build_request(
@@ -210,9 +221,15 @@ class _Session:
         self.settings, self.result, self.progress = settings, result, progress
         self.pending: Dict[str, Dict[str, Any]] = {}
         self.halt = threading.Event()  # set: requests not yet sent are not sent
+        self.seen: Set[Future[Optional[Dict[str, Any]]]] = set()
 
     def run(self) -> None:
-        """Ask in parallel; save the answers whatever stops the run."""
+        """Ask in parallel; save the answers whatever stops the run.
+
+        Once stopped, requests not yet sent are dropped, but those already
+        sent are waited for and kept: they are paid for. A second Ctrl-C
+        stops the wait.
+        """
         records = self.result.selection.todo
         log_path = self.result.run_dir / RESPONSES
         with (
@@ -224,10 +241,10 @@ class _Session:
                 self._collect(futures, log)
             except KeyboardInterrupt:
                 self.result.stopped = "interrupted"
+                self._stop(futures)
+                self._collect(futures, log)
             finally:
-                self.halt.set()
-                for future in futures:
-                    future.cancel()
+                self._stop(futures)
                 self._save()
 
     def _collect(
@@ -235,6 +252,9 @@ class _Session:
     ) -> None:
         """Log and keep each answer in the order they arrive."""
         for future in as_completed(futures):
+            if future in self.seen or future.cancelled():
+                continue
+            self.seen.add(future)
             line = future.result()
             if line is None:  # not sent: the run is stopping
                 continue
@@ -243,8 +263,14 @@ class _Session:
             self._keep(line)
             if self.progress is not None:
                 self.progress(self.result)
-            if self._give_up():
-                return
+            if not self.halt.is_set() and self._give_up():
+                self._stop(futures)
+
+    def _stop(self, futures: List[Future[Optional[Dict[str, Any]]]]) -> None:
+        """Send no more requests; those already sent still finish."""
+        self.halt.set()
+        for future in futures:
+            future.cancel()
 
     def _ask(self, record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Ask about one record; the line for responses.jsonl (None: not sent)."""
@@ -254,6 +280,7 @@ class _Session:
         line: Dict[str, Any] = {
             "record_id": record["record_id"],
             "user": request.user,
+            "input": input_fingerprint(request),
             "title_only": title_only(record),
         }
         try:
@@ -289,6 +316,7 @@ class _Session:
             "effort": self.settings.effort,
             "prompt_version": PROMPT_VERSION,
             "criteria_version": self.protocol.criteria.version,
+            "input": line["input"],
             "run": self.result.run_id,
             "at": line["at"],
             "title_only": line["title_only"],
@@ -303,7 +331,6 @@ class _Session:
             return False
         last = next(reversed(errors.values()))
         self.result.stopped = f"the first {len(errors)} requests failed ({last})"
-        self.halt.set()
         return True
 
     def _save(self) -> None:

@@ -214,7 +214,7 @@ Many reviews have two people screen every record and settle their disagreements.
 - **What is sent:** each record's title, year, venue and abstract, with the criteria and a fixed instruction. Never a full text.
 - **What is kept:** a `runs/{timestamp}/` folder (`kind: llm_screening`) with the model, the effort, the prompt and criteria versions, and `responses.jsonl`: per record, the text sent and the answer as received. A rerun can give other answers, so this file is the record.
 - **Model and access:** Anthropic's Claude, `claude-opus-5-5` at effort `low` by default (`--model`, `--effort`). Install the `llm` extra and sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`. Each record is a paid API call: `--dry-run` estimates the cost first. `--workers` (default 4) sets how many records are asked about at once.
-- **Reruns:** records already answered by the same model, prompt and criteria are skipped; `--redo` asks again. Ctrl-C stops a run; the answers received so far are kept.
+- **Reruns:** a record is skipped when the same model already answered it from the same text: the same prompt, criteria and record. A record whose text changed (say an abstract found by a later search) is asked again; `--redo` asks for every record. Ctrl-C stops a run: requests not yet sent are dropped, and the answers to those already sent are kept.
 
 #### Snowballing
 

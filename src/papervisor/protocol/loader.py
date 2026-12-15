@@ -393,7 +393,8 @@ def _parse_criteria(value: Any, errors: ErrorCollector) -> Criteria:
     """Return the eligibility criteria: ``include`` and ``exclude``, code to text.
 
     Exclusions must be listed, since every exclusion names the criterion it
-    meets; a code may appear only once across both lists.
+    meets; a code may appear only once across both lists, case ignored, since
+    an answer's code is matched without case.
     """
     if value is None:
         return Criteria()
@@ -405,9 +406,21 @@ def _parse_criteria(value: Any, errors: ErrorCollector) -> Criteria:
     exclude = _parse_coded_texts(value.get("exclude"), "criteria.exclude", errors)
     if not exclude:
         errors.add("criteria.exclude", "must list at least one exclusion criterion")
-    for code in include.keys() & exclude.keys():
-        errors.add(f"criteria.exclude.{code}", "is also an inclusion criterion")
+    _check_unique_codes(include, exclude, errors)
     return Criteria(include=include, exclude=exclude)
+
+
+def _check_unique_codes(
+    include: dict[str, str], exclude: dict[str, str], errors: ErrorCollector
+) -> None:
+    """Report a code used twice, case ignored (``EC1`` and ``ec1`` are one)."""
+    first: dict[str, str] = {}
+    for where, codes in (("criteria.include", include), ("criteria.exclude", exclude)):
+        for code in codes:
+            path = f"{where}.{code}"
+            seen = first.setdefault(code.lower(), path)
+            if seen != path:
+                errors.add(path, f"repeats {seen} (codes ignore case)")
 
 
 def _parse_coded_texts(
