@@ -28,7 +28,16 @@ INSTALL_HINT = (
 
 
 class LLMError(ValueError):
-    """The model could not be asked, or its answer cannot be used."""
+    """The model could not be asked, or its answer cannot be used.
+
+    ``response`` is the answer when one came but cannot be used (a refusal,
+    a cut-off answer), so the caller can still keep it.
+    """
+
+    def __init__(self, message: str, response: Optional["LLMResponse"] = None):
+        """``message`` says what went wrong; ``response`` is any answer received."""
+        super().__init__(message)
+        self.response = response
 
 
 @dataclass(frozen=True)
@@ -124,22 +133,29 @@ def _sdk_errors() -> tuple[type[BaseException], ...]:
 
 
 def _response(message: Any) -> LLMResponse:
-    """Check the stop reason and pull the answer's text."""
+    """Pull the answer's text, then check the stop reason.
+
+    A refusal or a cut-off answer raises :class:`LLMError` carrying the
+    response, so the message as received is not lost.
+    """
     stop = getattr(message, "stop_reason", None)
-    if stop == "refusal":
-        details = getattr(message, "stop_details", None)
-        category = getattr(details, "category", None)
-        raise LLMError(f"the model declined the request (category: {category})")
-    if stop == "max_tokens":
-        raise LLMError("the answer was cut off at max_tokens")
     text = "".join(
         block.text for block in message.content if getattr(block, "type", "") == "text"
     )
     usage = message.usage.to_dict() if getattr(message, "usage", None) else {}
-    return LLMResponse(
+    response = LLMResponse(
         text=text,
         model=str(message.model),
         stop_reason=stop,
         usage=usage,
         raw=message.to_dict(),
     )
+    if stop == "refusal":
+        details = getattr(message, "stop_details", None)
+        category = getattr(details, "category", None)
+        raise LLMError(
+            f"the model declined the request (category: {category})", response
+        )
+    if stop == "max_tokens":
+        raise LLMError("the answer was cut off at max_tokens", response)
+    return response

@@ -149,9 +149,9 @@ class _Counter:
 
     def _count(self, protocol: Protocol, query_id: str) -> Tuple[Optional[int], str]:
         """The OpenAlex count of one query, or None and why it failed."""
-        query = next(
-            q for q in build_source_queries(protocol) if q.query_id == query_id
-        )
+        # Only this query: another (a raw one) may have no OpenAlex string.
+        alone = replace(protocol, queries={query_id: protocol.queries[query_id]})
+        (query,) = build_source_queries(alone)
         try:
             return self.count(query), ""
         except (SearchError, ValueError, OSError) as exc:

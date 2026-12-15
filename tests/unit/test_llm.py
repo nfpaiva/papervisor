@@ -101,10 +101,15 @@ def test_the_request_asks_for_json_with_effort_and_fallback() -> None:
 def test_a_refusal_or_a_cut_answer_is_an_error(
     stop: str, category: Any, message: str
 ) -> None:
-    """Only a finished answer is used."""
+    """Only a finished answer is used, but the answer received is kept."""
     sdk = FakeSDK(FakeMessage(stop=stop, category=category))
-    with pytest.raises(LLMError, match=re.escape(message)):
+    with pytest.raises(LLMError, match=re.escape(message)) as info:
         ClaudeClient(sdk).complete(REQUEST)
+    response = info.value.response
+    assert response is not None
+    assert response.raw == {"id": "msg_1", "stop_reason": stop}
+    assert response.model == "claude-opus-5-5"
+    assert response.usage == {"output_tokens": 12}
 
 
 def test_missing_credentials_say_how_to_sign_in() -> None:

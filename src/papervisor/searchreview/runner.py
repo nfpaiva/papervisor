@@ -106,6 +106,8 @@ def run_search_review(
         run["response"] = _response_record(response)
         result.review = parse_review(response.text)
     except LLMError as exc:
+        if exc.response is not None:
+            run["response"] = _response_record(exc.response)
         result.error = run["error"] = str(exc)
         _write_run(run_dir, run)
         return result
@@ -185,15 +187,25 @@ def _write_outputs(
 
 
 def _free_paths(reviews: Path, started: datetime) -> Tuple[Path, Path]:
-    """``search_review_{date}`` (then ``-2``, ``-3``...) report and decisions paths."""
+    """``search_review_{date}`` (then ``-2``, ``-3``...) report and decisions paths.
+
+    The report file is created empty here, exclusively, so two reviews
+    finishing at once cannot take the same name.
+    """
+    reviews.mkdir(parents=True, exist_ok=True)
     base = f"search_review_{started.date().isoformat()}"
-    stem, number = base, 1
-    while (reviews / f"{stem}.md").exists() or (
-        reviews / f"{stem}.decisions.yaml"
-    ).exists():
+    number = 0
+    while True:
         number += 1
-        stem = f"{base}-{number}"
-    return reviews / f"{stem}.md", reviews / f"{stem}.decisions.yaml"
+        stem = base if number == 1 else f"{base}-{number}"
+        report, decisions = reviews / f"{stem}.md", reviews / f"{stem}.decisions.yaml"
+        if decisions.exists():
+            continue
+        try:
+            report.open("x").close()
+        except FileExistsError:
+            continue
+        return report, decisions
 
 
 def _write_run(run_dir: Path, run: Dict[str, Any]) -> None:
