@@ -1,0 +1,489 @@
+"""The LLM review of the search strategy (#51), over a fake model."""
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import pytest
+import yaml
+
+from papervisor.cli import main
+from papervisor.dedupe.corpus import load_runs
+from papervisor.llm import LLMError, LLMRequest, LLMResponse
+from papervisor.protocol import build_source_queries, parse_protocol
+from papervisor.protocol.queries import SourceQuery
+from papervisor.search import SearchError
+from papervisor.searchreview import (
+    ReviewSettings,
+    count_terms,
+    parse_review,
+    run_search_review,
+    summarize,
+    user_content,
+)
+from papervisor.seedcheck import latest_results
+
+NOW = datetime(2026, 12, 14, 9, 30, 0, tzinfo=timezone.utc)
+
+
+def protocol_data(**overrides: Any) -> Dict[str, Any]:
+    """A protocol with two queries sharing the 'setting' block."""
+    data: Dict[str, Any] = {
+        "id": "review",
+        "version": "1.2",
+        "title": "AI in contact centers",
+        "research_questions": {"RQ1": "How is AI used to route calls?"},
+        "sources": ["openalex", "semantic_scholar"],
+        "year_from": 2015,
+        "language": "en",
+        "blocks": {
+            "setting": ["call center", "contact center"],
+            "method": ["machine learning"],
+            "task": ["routing"],
+        },
+        "queries": {
+            "q1": {"blocks": ["setting", "method"], "rq": ["RQ1"]},
+            "q2": {"blocks": ["setting", "task"], "rq": ["RQ1"]},
+        },
+    }
+    data.update(overrides)
+    return data
+
+
+def suggestion(**fields: Any) -> Dict[str, Any]:
+    """A suggestion as the model writes it."""
+    item: Dict[str, Any] = {
+        "heading": "text_words",
+        "priority": "high",
+        "target": "blocks.setting",
+        "change": "Add the British spellings.",
+        "reason": "Centre is common in UK and Commonwealth papers.",
+        "yaml_edit": 'blocks.setting: add "call centre", "contact centre"',
+        "action": "add_terms",
+        "block": "setting",
+        "terms": ["call centre", "contact centre"],
+    }
+    item.update(fields)
+    return item
+
+
+ANSWER = {
+    "overall": "A sound strategy; spelling variants are missing.",
+    "suggestions": [
+        suggestion(),
+        suggestion(
+            heading="limits_filters",
+            priority="low",
+            target="year_from",
+            change="Consider starting in 2010.",
+            reason="Early routing work predates 2015.",
+            yaml_edit="year_from: 2010",
+            action="other",
+            block="",
+            terms=[],
+        ),
+    ],
+}
+
+
+class FakeClient:
+    """Answers every request with ``text`` (or raises ``error``)."""
+
+    def __init__(self, text: str = json.dumps(ANSWER), error: Any = None) -> None:
+        self.text, self.error = text, error
+        self.requests: List[LLMRequest] = []
+
+    def complete(self, request: LLMRequest) -> LLMResponse:
+        self.requests.append(request)
+        if self.error is not None:
+            raise self.error
+        return LLMResponse(
+            text=self.text,
+            model="claude-opus-5-5",
+            stop_reason="end_turn",
+            usage={"input_tokens": 900, "output_tokens": 400},
+            raw={"id": "msg_1", "content": [{"type": "text", "text": self.text}]},
+        )
+
+
+def write_protocol(tmp_path: Path, **overrides: Any) -> Path:
+    """A protocol file in ``tmp_path``."""
+    path = tmp_path / "protocol.yaml"
+    path.write_text(yaml.safe_dump(protocol_data(**overrides)), "utf-8")
+    return path
+
+
+def review(tmp_path: Path, client: Optional[FakeClient] = None, **kwargs: Any) -> Any:
+    """Run a review of the test protocol into ``tmp_path/out``."""
+    path = write_protocol(tmp_path)
+    return run_search_review(
+        parse_protocol(protocol_data()),
+        path,
+        tmp_path / "out",
+        client or FakeClient(),
+        now=NOW,
+        **kwargs,
+    )
+
+
+# --- what is sent -----------------------------------------------------------------
+
+
+def test_the_protocol_and_each_source_query_are_sent(tmp_path: Path) -> None:
+    """RQ texts, blocks and the exact per-source queries, with not_applied."""
+    protocol = parse_protocol(protocol_data())
+    sent = json.loads(user_content(protocol, tmp_path, missed=True))
+    assert sent["protocol"]["research_questions"] == {
+        "RQ1": "How is AI used to route calls?"
+    }
+    assert sent["protocol"]["blocks"]["setting"] == ["call center", "contact center"]
+    expected = {(q.query_id, q.source): q.query for q in build_source_queries(protocol)}
+    got = {(q["query_id"], q["source"]): q["query"] for q in sent["queries_per_source"]}
+    assert got == expected
+    s2 = next(
+        q for q in sent["queries_per_source"] if q["source"] == "semantic_scholar"
+    )
+    assert s2["not_applied"] == ["language"]
+    assert "missed_papers" not in sent
+
+
+def test_missed_papers_from_the_seed_check_are_sent_unless_refused(
+    tmp_path: Path,
+) -> None:
+    """Only papers no search found; the corpus itself is never sent."""
+    seed_check = {
+        "papers": [
+            {"found": True, "label": "Found paper", "title": "Found paper"},
+            {
+                "found": False,
+                "doi": "10.1000/missed",
+                "title": None,
+                "metadata": {
+                    "title": "Routing calls with neural nets",
+                    "abstract": "We route calls.",
+                    "year": 2019,
+                },
+                "reasons": [
+                    {"kind": "block", "text": "block 'method': none of its terms"}
+                ],
+            },
+        ]
+    }
+    (tmp_path / "seed_check.json").write_text(json.dumps(seed_check), "utf-8")
+    corpus = {"record_id": "doi:10.1/x", "title": "A corpus-only title"}
+    (tmp_path / "corpus.jsonl").write_text(json.dumps(corpus) + "\n", "utf-8")
+    protocol = parse_protocol(protocol_data())
+    text = user_content(protocol, tmp_path, missed=True)
+    assert json.loads(text)["missed_papers"] == [
+        {
+            "title": "Routing calls with neural nets",
+            "doi": "10.1000/missed",
+            "year": 2019,
+            "abstract": "We route calls.",
+            "seed_check_reasons": ["block 'method': none of its terms"],
+        }
+    ]
+    assert "Found paper" not in text and "A corpus-only title" not in text
+    assert "missed_papers" not in user_content(protocol, tmp_path, missed=False)
+
+
+# --- the answer -----------------------------------------------------------------------
+
+
+def test_suggestions_are_validated_and_numbered() -> None:
+    """Each suggestion gets an id in order; text is trimmed."""
+    answer = parse_review(json.dumps(ANSWER))
+    assert [s.id for s in answer.suggestions] == ["S1", "S2"]
+    assert answer.suggestions[0].terms == ["call centre", "contact centre"]
+    assert answer.overall.startswith("A sound strategy")
+
+
+@pytest.mark.parametrize(
+    "text, message",
+    [
+        ("not json", "not JSON"),
+        (json.dumps({"overall": "x"}), "'suggestions' list"),
+        (
+            json.dumps({"overall": "x", "suggestions": [suggestion(heading="vibes")]}),
+            "heading 'vibes' is not one of",
+        ),
+        (
+            json.dumps({"overall": "x", "suggestions": [{"heading": "text_words"}]}),
+            "suggestion 1 lacks priority",
+        ),
+        (
+            json.dumps(
+                {"overall": "x", "suggestions": [suggestion(terms="call centre")]}
+            ),
+            "terms must be a list",
+        ),
+    ],
+)
+def test_an_answer_that_does_not_fit_is_an_error(text: str, message: str) -> None:
+    """Nothing is guessed from a malformed answer."""
+    with pytest.raises(LLMError, match=message):
+        parse_review(text)
+
+
+# --- the run ---------------------------------------------------------------------------
+
+
+def test_a_review_writes_its_run_report_and_decisions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """run.json keeps what was sent and received; the report and decisions follow."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-not-to-be-stored")
+    client = FakeClient()
+    result = review(tmp_path, client, settings=ReviewSettings(effort="max"))
+    assert result.error is None
+    run = json.loads((result.run_dir / "run.json").read_text("utf-8"))
+    assert run["kind"] == "search_review"
+    assert run["protocol"]["id"] == "review" and run["protocol"]["version"] == "1.2"
+    assert len(run["protocol"]["sha256"]) == 64
+    assert (run["model"], run["effort"], run["prompt_version"]) == (
+        "claude-opus-5-5",
+        "max",
+        "1",
+    )
+    assert run["request"]["user"] == client.requests[0].user
+    assert run["request"]["system"] == client.requests[0].system
+    assert run["response"]["raw"]["id"] == "msg_1"
+    assert [s["id"] for s in run["suggestions"]] == ["S1", "S2"]
+    assert "sk-ant-not-to-be-stored" not in (result.run_dir / "run.json").read_text()
+
+    reviews = tmp_path / "out" / "reviews"
+    assert result.report == reviews / "search_review_2026-12-14.md"
+    report = result.report.read_text("utf-8")
+    assert "### S1 [high] blocks.setting" in report
+    assert "## Boolean structure\n\nNo suggestions." in report
+    decisions = yaml.safe_load(result.decisions.read_text("utf-8"))
+    assert decisions["run"] == result.run_id
+    assert decisions["protocol"] == {"id": "review", "version": "1.2"}
+    assert {k: v["decision"] for k, v in decisions["suggestions"].items()} == {
+        "S1": "pending",
+        "S2": "pending",
+    }
+
+
+def test_a_second_review_the_same_day_gets_its_own_files(tmp_path: Path) -> None:
+    """Earlier reports and decisions are never overwritten."""
+    first = review(tmp_path)
+    second = review(tmp_path)
+    assert first.report.name == "search_review_2026-12-14.md"
+    assert second.report.name == "search_review_2026-12-14-2.md"
+    assert second.decisions.name == "search_review_2026-12-14-2.decisions.yaml"
+    assert first.run_id != second.run_id
+
+
+@pytest.mark.parametrize(
+    "client, message",
+    [
+        (FakeClient(error=LLMError("RateLimitError: slow down")), "RateLimitError"),
+        (FakeClient(text="no json here"), "not JSON"),
+    ],
+)
+def test_a_failed_review_is_recorded_and_writes_nothing_else(
+    tmp_path: Path, client: FakeClient, message: str
+) -> None:
+    """The request, any answer and the error stay in run.json."""
+    result = review(tmp_path, client)
+    assert result.error is not None and message in result.error
+    run = json.loads((result.run_dir / "run.json").read_text("utf-8"))
+    assert message in run["error"] and run["request"]["user"]
+    assert ("response" in run) == (client.error is None)
+    assert not (tmp_path / "out" / "reviews").exists()
+
+
+def test_review_runs_are_not_searches(tmp_path: Path) -> None:
+    """Dedupe and the seed check ignore a search review's run folder."""
+    result = review(tmp_path)
+    run = json.loads((result.run_dir / "run.json").read_text("utf-8"))
+    run["queries"] = [{"source": "openalex", "query_id": "q1", "status": "ok"}]
+    (result.run_dir / "run.json").write_text(json.dumps(run), "utf-8")
+    assert load_runs(tmp_path / "out", "review").runs == []
+    protocol = parse_protocol(protocol_data())
+    columns = latest_results(protocol, tmp_path / "out").columns
+    assert not any(column.was_run for column in columns)
+
+
+# --- term counts -----------------------------------------------------------------------
+
+
+def fake_count(calls: List[str]) -> Any:
+    """100 results, 30 more when 'call centre' is in the query."""
+
+    def count(query: SourceQuery) -> int:
+        calls.append(query.query)
+        assert query.source == "openalex"
+        return 130 if "call centre" in query.query else 100
+
+    return count
+
+
+def test_each_new_term_is_counted_on_each_query_using_the_block() -> None:
+    """Extra = with the term minus now; each query's base is counted once."""
+    protocol = parse_protocol(protocol_data(sources=["semantic_scholar"]))
+    answer = parse_review(
+        json.dumps({"overall": "", "suggestions": [suggestion(terms=["call centre"])]})
+    )
+    calls: List[str] = []
+    counts = count_terms(protocol, answer.suggestions, fake_count(calls))
+    rows = [
+        (r.query_id, r.term, r.base, r.with_term, r.extra) for r in counts["S1"].rows
+    ]
+    assert rows == [
+        ("q1", "call centre", 100, 130, 30),
+        ("q2", "call centre", 100, 130, 30),
+    ]
+    assert len(calls) == 4
+
+
+def test_terms_that_cannot_be_counted_are_noted() -> None:
+    """A term already there or with forbidden characters is skipped; a failed
+    count is a note without secrets; only add_terms suggestions are counted."""
+    protocol = parse_protocol(protocol_data())
+    terms = ["Call-Center", "centre, call", "call centre"]
+    answer = parse_review(
+        json.dumps(
+            {
+                "overall": "",
+                "suggestions": [
+                    suggestion(terms=terms),
+                    suggestion(action="other", terms=["x"]),
+                ],
+            }
+        )
+    )
+
+    def failing(query: SourceQuery) -> int:
+        if "call centre" in query.query:
+            raise SearchError("HTTP 500 for key s3cret")
+        return 100
+
+    counts = count_terms(
+        protocol, answer.suggestions, failing, env={"OPENALEX_API_KEY": "s3cret"}
+    )
+    assert list(counts) == ["S1"]
+    notes = counts["S1"].notes
+    assert notes[0] == "'Call-Center' not counted: already in the block"
+    assert notes[1].startswith("'centre, call' not counted: ")
+    assert any("count failed: SearchError: HTTP 500" in n for n in notes)
+    assert not any("s3cret" in n for n in notes)
+    assert [r.extra for r in counts["S1"].rows] == [None, None]
+
+
+def test_counts_go_into_the_run_and_the_report(tmp_path: Path) -> None:
+    """With a count function, the report shows a table per suggestion."""
+    result = review(tmp_path, count=fake_count([]))
+    run = json.loads((result.run_dir / "run.json").read_text("utf-8"))
+    assert run["counts"]["S1"]["rows"][0]["extra"] == 30
+    report = result.report.read_text("utf-8")
+    assert "| call centre | q1 | 100 | 130 | 30 |" in report
+
+
+# --- decisions -------------------------------------------------------------------------
+
+
+def decide(path: Path, **decisions: str) -> None:
+    """Mark suggestions in a decisions file, as a person would."""
+    data = yaml.safe_load(path.read_text("utf-8"))
+    for suggestion_id, decision in decisions.items():
+        data["suggestions"][suggestion_id]["decision"] = decision
+    path.write_text(yaml.safe_dump(data, sort_keys=False), "utf-8")
+
+
+def test_decisions_give_the_methods_sentence(tmp_path: Path) -> None:
+    """Counts by decision, pending ones listed, and the sentence."""
+    result = review(tmp_path)
+    assert result.decisions.read_text("utf-8").startswith("# Decide each suggestion")
+    decide(result.decisions, S1="accepted")
+    summary = summarize(result.decisions)
+    assert (summary.accepted, summary.rejected, summary.pending) == (["S1"], [], ["S2"])
+    assert summary.sentence == (
+        "The search strategy (protocol review version 1.2) was checked against "
+        "the PRESS checklist with the help of claude-opus-5-5 on 2026-12-14; "
+        "1 of 2 suggestions were adopted."
+    )
+
+
+def test_bad_decisions_are_errors(tmp_path: Path) -> None:
+    """A decision must be known; the ids must be the run's."""
+    from papervisor.searchreview import DecisionsError
+
+    result = review(tmp_path)
+    decide(result.decisions, S1="maybe")
+    with pytest.raises(DecisionsError, match="S1: decision must be one of"):
+        summarize(result.decisions)
+    data = yaml.safe_load(result.decisions.read_text("utf-8"))
+    data["suggestions"]["S1"]["decision"] = "accepted"
+    data["suggestions"]["S9"] = {"decision": "accepted"}
+    result.decisions.write_text(yaml.safe_dump(data), "utf-8")
+    with pytest.raises(DecisionsError, match=r"unknown \['S9'\]"):
+        summarize(result.decisions)
+
+
+# --- the commands ----------------------------------------------------------------------
+
+
+def run_cli(monkeypatch: pytest.MonkeyPatch, *argv: str) -> int:
+    """Run ``papervisor`` with ``argv`` and return its exit code."""
+    monkeypatch.setattr("sys.argv", ["papervisor", *argv])
+    with pytest.raises(SystemExit) as info:
+        main()
+    return int(info.value.code or 0)
+
+
+def test_cli_dry_run_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: Any, tmp_path: Path
+) -> None:
+    """--dry-run prints the request and makes no client."""
+
+    def no_client() -> None:
+        raise AssertionError("a dry run must not make a client")
+
+    monkeypatch.setattr("papervisor.searchreview.commands.make_client", no_client)
+    path = write_protocol(tmp_path)
+    argv = ["protocol", "review", "--protocol", str(path), "--out", str(tmp_path / "o")]
+    assert run_cli(monkeypatch, *argv, "--dry-run") == 0
+    out = capsys.readouterr().out
+    assert "Model: claude-opus-5-5 (effort high)" in out
+    assert "How is AI used to route calls?" in out
+    assert out.rstrip().endswith("Nothing was sent (dry run).")
+    assert not (tmp_path / "o").exists()
+
+
+def test_cli_review_and_summary(
+    monkeypatch: pytest.MonkeyPatch, capsys: Any, tmp_path: Path
+) -> None:
+    """``review`` writes the files; ``review-summary`` counts the decisions."""
+    client = FakeClient()
+    monkeypatch.setattr("papervisor.searchreview.commands.make_client", lambda: client)
+    path = write_protocol(tmp_path)
+    out = tmp_path / "out"
+    argv = ["protocol", "review", "--protocol", str(path), "--out", str(out)]
+    assert run_cli(monkeypatch, *argv, "--model", "claude-sonnet-5-5") == 0
+    printed = capsys.readouterr().out
+    assert "2 suggestions (1 high, 0 medium, 1 low)." in printed
+    assert client.requests[0].model == "claude-sonnet-5-5"
+    decisions = next((out / "reviews").glob("*.decisions.yaml"))
+    decide(decisions, S1="accepted", S2="rejected")
+    summary = ["protocol", "review-summary", "--decisions", str(decisions)]
+    assert run_cli(monkeypatch, *summary) == 0
+    printed = capsys.readouterr().out
+    assert "2 suggestions: 1 accepted, 1 rejected, 0 pending." in printed
+    assert "1 of 2 suggestions were adopted." in printed
+
+
+def test_cli_failed_review_exits_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: Any, tmp_path: Path
+) -> None:
+    """The error and where the run is kept go to stderr."""
+    client = FakeClient(error=LLMError("no Anthropic credentials found"))
+    monkeypatch.setattr("papervisor.searchreview.commands.make_client", lambda: client)
+    path = write_protocol(tmp_path)
+    argv = ["protocol", "review", "--protocol", str(path), "--out", str(tmp_path / "o")]
+    assert run_cli(monkeypatch, *argv) == 1
+    err = capsys.readouterr().err
+    assert "Error: no Anthropic credentials found" in err
+    assert "is kept in" in err

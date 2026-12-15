@@ -42,6 +42,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 from .. import __version__
 from ..protocol.model import Protocol
 from ..protocol.queries import run_metadata
+from ..runkinds import SNOWBALL
 from ..search.base import Page, SearchContext
 from ..search.http import (
     SearchError,
@@ -55,7 +56,7 @@ from ..search.runner import new_run_dir
 from .identity import Known, same_as_all
 from .sources import BACKWARD, FORWARD, CitationSource, Work
 
-KIND = "snowball"
+KIND = SNOWBALL
 QUERY_ID = "snowball"
 SEED = "seed"
 INCLUDE = "include"

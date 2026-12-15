@@ -9,6 +9,7 @@ Papervisor is designed as a stepwise, user-in-the-loop workflow. Each step is a 
 
 - 📋 **Review protocol**: one YAML file describes the search: sources, years, language, blocks of synonyms, queries and seed papers.
 - 🔎 **Searches**: OpenAlex, Semantic Scholar and arXiv are searched directly; Publish or Perish (Google Scholar) exports are imported.
+- 🧐 **Search review**: an LLM reviews the search strategy as an information specialist would (PRESS); you decide each suggestion.
 - 🎯 **Seed check**: does the search find the papers you knew to be relevant? If not, which block or filter ruled them out.
 - 🔄 **Deduplication**: every run merges into one corpus (`corpus.jsonl`) where each work has a stable `record_id`.
 - 🌱 **Snowballing**: the references and citations of included papers and seeds are added to the corpus.
@@ -32,6 +33,9 @@ pip install .
 
 # (Recommended) Install development tools and extras
 pip install .[dev]
+
+# (Optional) The LLM features, such as the search review
+pip install .[llm]
 ```
 
 - For best results, use a virtual environment (e.g., `python -m venv .venv && source .venv/bin/activate`).
@@ -60,6 +64,32 @@ papervisor protocol queries --protocol path/to/protocol.yaml
 ```
 
 Terms in a block are OR-ed and the blocks of a query are AND-ed, written in each source's own syntax (OpenAlex, Semantic Scholar, arXiv, Publish or Perish). Constraints a source cannot apply, such as language on Semantic Scholar and arXiv, are listed as "not applied". Existing `search_queries.yaml` files are accepted too, with their query strings kept as-is.
+
+#### Reviewing the search strategy
+
+```bash
+# Ask an LLM to review the search before you run it (--dry-run: print what would be sent, send nothing)
+papervisor protocol review --protocol path/to/protocol.yaml --out ~/reviews/my_review
+
+# After deciding each suggestion: the counts and a sentence for the methods section
+papervisor protocol review-summary --decisions ~/reviews/my_review/reviews/search_review_2026-12-14.decisions.yaml
+```
+
+The model reviews the protocol the way an information specialist would, under the PRESS headings (Peer Review of Electronic Search Strategies):
+
+- whether the research questions are fully covered;
+- the Boolean structure;
+- missing synonyms, spellings and abbreviations;
+- the limits and filters;
+- each source's query syntax.
+
+Each suggestion comes with a reason and, where possible, the exact YAML change. **Nothing in the protocol changes on its own.**
+
+- **What is sent:** the protocol's title, `research_questions`, blocks, queries and filters, and the exact query each source receives. If `seed_check.json` is in `--out`, the papers no search found are sent too (title, abstract and the seed check's reasons; `--no-missed` leaves them out). No corpus record or full text is sent.
+- **What comes back:** `reviews/search_review_{date}.md`, the report, and beside it `….decisions.yaml`, which lists every suggestion (S1, S2...) as `pending`. Mark each one `accepted` or `rejected`, edit the protocol yourself, and raise its `version`.
+- **What is kept:** a `runs/{timestamp}/` folder (`kind: search_review`) with the model, the effort, the prompt version, the exact text sent and the raw answer. A rerun can give other suggestions, so this answer is the record.
+- **`--count`:** for each suggestion that adds terms to a block, OpenAlex is asked for counts only: how many more results each term brings to each query that uses the block, with the protocol's filters applied.
+- **Model and access:** Anthropic's Claude, `claude-opus-5-5` by default (`--model`, `--effort`). Install the `llm` extra and sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`. Each review is a paid API call; `--dry-run` shows exactly what it would send first. If Claude declines a request, the API retries it on a fallback model.
 
 #### Running the searches
 

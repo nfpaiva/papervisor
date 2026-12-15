@@ -3,8 +3,9 @@
 Each (query, source) pair of the current protocol is one column of the seed
 check. Its results are those of the latest search run in which that pair
 ended ``ok``: a later run that failed does not hide an earlier good one.
-Snowball runs are not searches and are ignored; a run without run.json
-(interrupted) or from another protocol is skipped and listed.
+Snowball runs and search reviews are not searches and are ignored; a run
+without run.json (interrupted) or from another protocol is skipped and
+listed.
 
 A column whose stored query or filters differ from what the protocol
 generates now is marked ``stale``: the protocol was edited after that run.
@@ -19,8 +20,6 @@ from ..dedupe.corpus import read_jsonl, upgrade_record
 from ..protocol.model import Protocol
 from ..protocol.queries import SourceQuery, build_source_queries
 from ..search.runner import STATUS_OK
-
-SNOWBALL_KIND = "snowball"
 
 
 @dataclass
@@ -90,7 +89,7 @@ def _search_runs(
             skipped.append(f"{run_dir.name} (no run.json: interrupted)")
             continue
         meta = json.loads(run_json.read_text(encoding="utf-8"))
-        if meta.get("kind") == SNOWBALL_KIND:
+        if meta.get("kind") is not None:  # snowball, search review: not searches
             continue
         run_protocol = (meta.get("protocol") or {}).get("id")
         if run_protocol != protocol_id:
