@@ -58,7 +58,7 @@ class Staged:
     pdf: Path
     text: Optional[Path]  # None when the PDF has no text (a scan)
     pages: int
-    source: str
+    source: Optional[str]
     error: Optional[str] = None
 
     def discard(self) -> None:
@@ -150,7 +150,25 @@ class Retriever:
             raise FulltextError(str(exc)) from exc
         return self._publish(record, staged)
 
-    def _stage(self, content: bytes, source: str) -> Staged:
+    def reextract(self, record: Mapping[str, Any]) -> Outcome:
+        """Extract the text of the record's PDF again; nothing is downloaded.
+
+        Texts extracted before pages were marked get their page breaks this
+        way. The PDF stays as it is; if another attempt replaced it after it
+        was read here, nothing changes and FulltextError says so.
+        """
+        record_id = str(record["record_id"])
+        pdf = resolve_inside(self.out_dir, record.get("fulltext_path"))
+        if pdf is None:
+            raise FulltextError(f"{record_id} has no PDF to extract")
+        try:
+            staged = self._stage(pdf.read_bytes(), record.get("fulltext_source"))
+        except NotAPDF as exc:
+            raise FulltextError(str(exc)) from exc
+        read = {name: record.get(name) for name in ("fulltext_path", "fulltext_at")}
+        return self._publish(record, staged, unless_changed_from=read)
+
+    def _stage(self, content: bytes, source: Optional[str]) -> Staged:
         """Write a PDF and its text to private files; NotAPDF if unreadable.
 
         A PDF that cannot be opened is refused, so it never replaces a good
@@ -175,26 +193,38 @@ class Retriever:
             raise
         return staged
 
-    def _publish(self, record: Mapping[str, Any], staged: Staged) -> Outcome:
+    def _publish(
+        self,
+        record: Mapping[str, Any],
+        staged: Staged,
+        unless_changed_from: Optional[Mapping[str, Any]] = None,
+    ) -> Outcome:
         """Put a staged PDF and its text in place and set the fields, together.
 
         Under the lock the published PDF and text are moved aside, the
         staged ones moved in, and the fields set; if any of it fails, the
         earlier pair is moved back, so the files always match the corpus.
+        With ``unless_changed_from``, fields as they were when the PDF was
+        read, nothing is put in place if the record no longer has them.
         """
         record_id = str(record["record_id"])
         pdf_rel, text_rel = pdf_relpath(record_id), text_relpath(record_id)
         status = EXTRACTED if staged.text else RETRIEVED
         swap = _Swap(self.out_dir)
 
-        def put_in_place(_: Dict[str, Any]) -> Dict[str, Any]:
+        def put_in_place(now: Dict[str, Any]) -> Dict[str, Any]:
             """Move the files in, under the lock, and return the fields."""
+            if unless_changed_from is not None and any(
+                now.get(name) != value for name, value in unless_changed_from.items()
+            ):
+                raise FulltextError(f"{record_id}: its PDF changed meanwhile")
             swap.put(staged.pdf, pdf_rel)
             swap.put(staged.text, text_rel)  # None: an older text goes
             return {
                 "fulltext_status": status,
                 "fulltext_path": pdf_rel,
                 "fulltext_text_path": text_rel if staged.text else None,
+                "fulltext_pages": staged.pages,
                 "fulltext_source": staged.source,
                 "fulltext_error": staged.error,
             }
@@ -317,6 +347,26 @@ def select(
             continue
         chosen.append(record)
     return chosen
+
+
+def with_pdf(
+    records: List[Dict[str, Any]], out_dir: Path, record_ids: Iterable[str] = ()
+) -> List[Dict[str, Any]]:
+    """The records whose PDF is there: named ones, or all of them.
+
+    These are the records ``--reextract`` extracts again; a named record
+    without a PDF is an error.
+    """
+    ids = list(record_ids)
+    chosen = select(records, record_ids=ids) if ids else records
+    without = [
+        str(record["record_id"])
+        for record in chosen
+        if not resolve_inside(out_dir, record.get("fulltext_path"))
+    ]
+    if ids and without:
+        raise FulltextError(f"no PDF to extract: {', '.join(without)}")
+    return [r for r in chosen if str(r["record_id"]) not in without]
 
 
 def _sought(record: Dict[str, Any]) -> bool:

@@ -10,7 +10,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterator, Optional, Tuple
+from typing import Any, Callable, Iterable, Iterator, List, Optional, Tuple
 
 import requests
 from urllib3.exceptions import HTTPError as StreamError
@@ -21,6 +21,7 @@ MAX_PDF_BYTES = 100 * 1024 * 1024
 TIMEOUT_SECONDS = 30  # to connect, and between two pieces of the body
 MAX_DOWNLOAD_SECONDS = 120  # the whole body: a server sending a trickle stops
 CHUNK = 64 * 1024
+PAGE_BREAK = "\f"  # between two pages of an extracted text, as pdftotext does
 HEADERS = {
     "User-Agent": f"papervisor/{__version__}",
     "Accept": "application/pdf,*/*;q=0.8",
@@ -117,7 +118,11 @@ def _arriving(response: Any) -> Iterator[bytes]:
 
 
 def extract_text(pdf: Path) -> Tuple[str, int]:
-    """The text of a PDF and its page count; raise ValueError if unreadable."""
+    """The text of a PDF and its page count; raise ValueError if unreadable.
+
+    Pages are separated by ``PAGE_BREAK``, so a passage can be traced to
+    its page (see :func:`split_pages`).
+    """
     from PyPDF2 import PdfReader
 
     try:
@@ -125,4 +130,24 @@ def extract_text(pdf: Path) -> Tuple[str, int]:
         pages = [page.extract_text() or "" for page in reader.pages]
     except Exception as exc:  # PyPDF2 raises many unrelated exception types
         raise ValueError(f"could not read the PDF: {exc}") from exc
-    return "\n\n".join(pages), len(pages)
+    return join_pages(pages), len(pages)
+
+
+def join_pages(pages: Iterable[str]) -> str:
+    """One text from the pages' texts, a ``PAGE_BREAK`` between two.
+
+    A form feed inside a page's own text becomes a line break, so every
+    ``PAGE_BREAK`` in the result is a real page boundary. The break starts
+    a line of its own, so the text still reads as lines in a browser.
+    """
+    return ("\n" + PAGE_BREAK).join(
+        page.replace(PAGE_BREAK, "\n").rstrip("\n") for page in pages
+    )
+
+
+def split_pages(text: str) -> List[str]:
+    """The pages of an extracted text: the first is page 1.
+
+    A text extracted before page breaks were kept comes back as one page.
+    """
+    return [page.rstrip("\n") for page in text.split(PAGE_BREAK)]

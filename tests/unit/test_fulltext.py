@@ -25,28 +25,41 @@ from papervisor.fulltext import (
     Locator,
     NotAPDF,
     Retriever,
+    PAGE_BREAK,
     extract_text,
     file_stem,
+    join_pages,
     resolve_inside,
     select,
+    split_pages,
+    with_pdf,
 )
 from papervisor.fulltext.commands import run_fulltext_command
 from papervisor.search.http import SearchError
 from papervisor.webui import ReviewStore, create_app
 
 
-def make_pdf(text: str = "") -> bytes:
-    """A one-page PDF, with ``text`` on it (none if empty)."""
-    content = f"BT /F1 12 Tf 20 100 Td ({text}) Tj ET".encode() if text else b""
-    stream = b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream"
+def make_pdf(*texts: str) -> bytes:
+    """A PDF with a page per text (one blank page if none; empty = blank)."""
+    texts = texts or ("",)
+    first_page = 3
+    kids = " ".join(f"{first_page + 2 * i} 0 R" for i in range(len(texts)))
+    font = first_page + 2 * len(texts)
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] /Contents 4 0 R "
-        b"/Resources << /Font << /F1 5 0 R >> >> >>",
-        stream,
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /Pages /Kids [%s] /Count %d >>" % (kids.encode(), len(texts)),
     ]
+    for number, text in enumerate(texts):
+        content = f"BT /F1 12 Tf 20 100 Td ({text}) Tj ET".encode() if text else b""
+        objects.append(
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] "
+            b"/Contents %d 0 R /Resources << /Font << /F1 %d 0 R >> >> >>"
+            % (first_page + 2 * number + 1, font)
+        )
+        objects.append(
+            b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream"
+        )
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     out, offsets = b"%PDF-1.4\n", []
     for number, body in enumerate(objects, start=1):
         offsets.append(len(out))
@@ -509,6 +522,28 @@ def test_text_is_extracted(tmp_path: Path) -> None:
         extract_text(path)
 
 
+def test_pages_are_marked_in_the_text(tmp_path: Path) -> None:
+    """A page break between two pages: each passage can be traced to its page."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(make_pdf("Methods here", "", "Results there"))
+    text, pages = extract_text(path)
+    assert pages == 3 and text.count(PAGE_BREAK) == 2
+    found = split_pages(text)
+    assert "Methods here" in found[0] and found[1] == ""
+    assert "Results there" in found[2]
+    path.write_bytes(make_pdf())
+    text, pages = extract_text(path)
+    assert pages == 1 and not text.strip()
+
+
+def test_page_breaks_are_only_between_pages() -> None:
+    """A form feed in a page's own text is no break; old texts are one page."""
+    text = join_pages(["one\fstill one\n\n", "two"])
+    assert text == "one\nstill one\n" + PAGE_BREAK + "two"
+    assert split_pages(text) == ["one\nstill one", "two"]
+    assert split_pages("no breaks\n\nat all") == ["no breaks\n\nat all"]
+
+
 # --- retrieving a record ----------------------------------------------------------
 
 
@@ -539,6 +574,7 @@ def test_fetch_tries_links_until_a_pdf_and_records_it(tmp_path: Path) -> None:
     assert saved["fulltext_text_path"] == f"fulltext/{stem}.txt"
     assert saved["fulltext_source"] == "https://publisher.example/a.pdf"
     assert saved["fulltext_error"] is None and saved["fulltext_at"]
+    assert saved["fulltext_pages"] == 1
     assert (out / saved["fulltext_path"]).read_bytes() == PDF
     assert "reinforcement" in (out / saved["fulltext_text_path"]).read_text()
     prisma = json.loads((out / "prisma.json").read_text())
@@ -680,6 +716,53 @@ def test_a_pdf_being_replaced_can_always_be_read(
     assert not list((out / "fulltext").glob(".staged-*"))
 
 
+def old_extraction(out: Path, item: Dict[str, Any], pdf: bytes) -> Dict[str, Any]:
+    """Record ``item`` as extracted before pages were marked; return it."""
+    get = retriever(out, FakeWeb())
+    get.from_upload(item, pdf, source="https://publisher.example/a.pdf")
+    saved = corpus(out)[item["record_id"]]
+    text = out / saved["fulltext_text_path"]
+    text.write_text(text.read_text().replace(PAGE_BREAK, "\n"), encoding="utf-8")
+    del saved["fulltext_pages"]
+    lines = "".join(json.dumps(r) + "\n" for r in [saved])
+    (out / "corpus.jsonl").write_text(lines, encoding="utf-8")
+    return saved
+
+
+def test_reextract_marks_the_pages_of_an_old_text(tmp_path: Path) -> None:
+    """The text is extracted again from the PDF there; nothing is downloaded."""
+    pdf = make_pdf("Page one", "Page two")
+    _, out = write_review(tmp_path, [record(1)])
+    old = old_extraction(out, record(1), pdf)
+    web = FakeWeb()
+    outcome = retriever(out, web).reextract(old)
+    assert outcome.status == EXTRACTED and outcome.pages == 2
+    assert web.requested == []
+    saved = corpus(out)["doi:10.1000/1"]
+    assert saved["fulltext_pages"] == 2
+    assert saved["fulltext_source"] == "https://publisher.example/a.pdf"
+    assert (out / saved["fulltext_path"]).read_bytes() == pdf
+    pages = split_pages((out / saved["fulltext_text_path"]).read_text())
+    assert ["Page one" in pages[0], "Page two" in pages[1]] == [True, True]
+    assert not list((out / "fulltext").glob(".staged-*"))
+
+
+def test_reextract_leaves_a_pdf_replaced_meanwhile(tmp_path: Path) -> None:
+    """If another attempt changed the PDF after it was read, nothing changes."""
+    _, out = write_review(tmp_path, [record(1)])
+    old = old_extraction(out, record(1), make_pdf("Old"))
+    get = retriever(out, FakeWeb())
+    get.from_upload(old, PDF)  # an upload in the web UI, meanwhile
+    after_upload = corpus(out)["doi:10.1000/1"]
+    with pytest.raises(FulltextError, match="changed meanwhile"):
+        get.reextract(old)
+    assert corpus(out)["doi:10.1000/1"] == after_upload
+    assert (out / after_upload["fulltext_path"]).read_bytes() == PDF
+    assert not list((out / "fulltext").glob(".staged-*"))
+    with pytest.raises(FulltextError, match="no PDF"):
+        get.reextract(record(2))
+
+
 def test_an_upload_over_the_size_cap_is_refused(tmp_path: Path) -> None:
     """Uploads have the same cap as downloads."""
     item = record(1)
@@ -772,6 +855,7 @@ def test_cli_fetches_sought_records(tmp_path: Path, capsys: Any) -> None:
         select="sought",
         record=[],
         retry=False,
+        reextract=False,
         dry_run=False,
     )
     code = run_fulltext_command(args, lambda o, pid: retriever(o, web))
@@ -796,6 +880,7 @@ def test_cli_fails_when_an_attempt_fails(tmp_path: Path, capsys: Any) -> None:
         select="sought",
         record=[],
         retry=False,
+        reextract=False,
         dry_run=False,
     )
     make = lambda o, pid: Gone(o, pid, {}, Locator({}, FakeApis()))  # noqa: E731
@@ -820,6 +905,36 @@ def test_cli_dry_run_lists_and_downloads_nothing(
     with pytest.raises(SystemExit) as exited:
         main()
     assert exited.value.code == 1 and "doi:nope" in capsys.readouterr().err
+
+
+def test_cli_reextract_takes_the_records_with_a_pdf(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """`--reextract` extracts every PDF there again, or the named ones."""
+    protocol, out = write_review(tmp_path, [record(1)])
+    old_extraction(out, record(1), make_pdf("A", "B"))
+    records = list(corpus(out).values()) + [record(2), record(3, "exclude")]
+    (out / "corpus.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in records), encoding="utf-8"
+    )
+    assert [r["record_id"] for r in with_pdf(records, out)] == ["doi:10.1000/1"]
+    with pytest.raises(FulltextError, match="no PDF to extract: doi:10.1000/2"):
+        with_pdf(records, out, ["doi:10.1000/2"])
+    argv = ["papervisor", "fulltext", "--protocol", str(protocol), "--out", str(out)]
+    monkeypatch.setattr(sys, "argv", argv + ["--reextract", "--dry-run"])
+    with pytest.raises(SystemExit) as exited:
+        main()
+    printed = capsys.readouterr().out
+    assert exited.value.code == 0 and "1 PDF(s) to extract again" in printed
+    assert "Nothing was changed (dry run)." in printed
+    assert "fulltext_pages" not in corpus(out)["doi:10.1000/1"]
+    monkeypatch.setattr(sys, "argv", argv + ["--reextract"])
+    with pytest.raises(SystemExit) as exited:
+        main()
+    printed = capsys.readouterr().out
+    assert exited.value.code == 0 and "Done: 1 extracted." in printed
+    assert "upload a file" not in printed
+    assert corpus(out)["doi:10.1000/1"]["fulltext_pages"] == 2
 
 
 # --- the web UI -------------------------------------------------------------------

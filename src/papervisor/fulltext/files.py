@@ -12,7 +12,11 @@ any field another tool adds):
   without usable text), ``not_found`` (no link to a PDF anywhere) or
   ``not_retrieved`` (links found, none gave a PDF). The last two are PRISMA's
   "reports not retrieved".
-- ``fulltext_path``: the PDF; ``fulltext_text_path``: the text.
+- ``fulltext_path``: the PDF; ``fulltext_text_path``: the text, with a
+  form feed (``\\f``) between two pages.
+- ``fulltext_pages``: the PDF's page count. A text without it was
+  extracted before pages were marked: ``papervisor fulltext --reextract``
+  extracts it again.
 - ``fulltext_source``: the URL the PDF came from, or ``upload``.
 - ``fulltext_error``: why the last attempt failed, if it did.
 - ``fulltext_at``: when the fields were last set.
@@ -48,6 +52,7 @@ FIELDS = (
     "fulltext_status",
     "fulltext_path",
     "fulltext_text_path",
+    "fulltext_pages",
     "fulltext_source",
     "fulltext_error",
     "fulltext_at",
