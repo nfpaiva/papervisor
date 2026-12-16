@@ -497,6 +497,21 @@ def test_show_llm_shows_the_answer_at_once(tmp_path: Path) -> None:
     assert "disagrees with your decision" not in html
 
 
+def test_the_answer_names_the_model_that_answered(tmp_path: Path) -> None:
+    """After a server-side fallback, the page names the model that answered."""
+    answers = [
+        record(1, llm_screen=llm("include", answered_by="claude-other-1")),
+        record(2, llm_screen=llm("include", answered_by="claude-opus-5-5")),
+        record(3, llm_screen=llm("include")),  # written before answered_by
+    ]
+    client, _ = app_for(tmp_path, answers, show_llm=True)
+    fallback = page(client, "doi:10.1000/1")
+    assert "claude-other-1 (asked claude-opus-5-5), effort low" in fallback
+    for number in (2, 3):
+        html = page(client, f"doi:10.1000/{number}")
+        assert "claude-opus-5-5, effort low" in html and "asked" not in html
+
+
 def test_cli_web_show_llm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """`papervisor web --show-llm` builds an app that is not blind."""
     out = tmp_path / "out"

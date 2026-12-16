@@ -77,7 +77,7 @@
       <div class="llm{{ ' disagrees' if second.disagrees }}">
         <span class="muted">LLM:</span>
         <span class="badge {{ answer.decision }}">{{ answer.decision }}</span>
-        <span class="muted">{% if answer.criterion %}{{ answer.criterion }} · {% endif %}{{ answer.model or "unknown model" }}{% if answer.effort %}, effort {{ answer.effort }}{% endif %}{% if answer.at %} · {{ answer.at[:16] | replace("T", " ") }}{% endif %}</span>
+        <span class="muted">{% if answer.criterion %}{{ answer.criterion }} · {% endif %}{{ answer.answered_by or answer.model or "unknown model" }}{% if answer.answered_by and answer.model and answer.answered_by != answer.model %} (asked {{ answer.model }}){% endif %}{% if answer.effort %}, effort {{ answer.effort }}{% endif %}{% if answer.at %} · {{ answer.at[:16] | replace("T", " ") }}{% endif %}</span>
         {% if second.disagrees %}<strong class="exclude">disagrees with your decision</strong>{% endif %}
         {% if answer.reason %}<div class="muted">{{ answer.reason }}</div>{% endif %}
         {% if answer.title_only %}<div class="muted">The LLM saw the title only: the record has no abstract.</div>{% endif %}
