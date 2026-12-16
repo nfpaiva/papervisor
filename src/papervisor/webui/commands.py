@@ -43,6 +43,12 @@ def register_web_parser(subparsers: Any) -> None:
         help="Also answer requests for this host name (repeatable); "
         "this computer's names and --host are always allowed",
     )
+    parser.add_argument(
+        "--show-llm",
+        action="store_true",
+        help="Show the LLM's answers ('papervisor screen') before you decide; "
+        "by default each shows only once you have decided (blind screening)",
+    )
 
 
 def run_web_command(args: argparse.Namespace) -> int:
@@ -56,6 +62,7 @@ def run_web_command(args: argparse.Namespace) -> int:
             out_dir,
             args.reviewer,
             [args.host, *args.allow_host],
+            args.show_llm,
         )
     except (ValueError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
