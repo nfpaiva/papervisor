@@ -13,12 +13,14 @@ from papervisor.cli import main
 from papervisor.llmscreen.agreement import compare
 from papervisor.llmscreen.report import ReportError, write_report
 from papervisor.protocol.loader import load_protocol
+from papervisor.protocol.model import Criteria
 
 NOW = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
 CRITERIA = {
     "include": {"IC1": "Routes calls in a contact center"},
     "exclude": {"EC1": "Not about contact centers"},
 }
+CURRENT = Criteria(include=CRITERIA["include"], exclude=CRITERIA["exclude"]).version
 
 
 def write_protocol(tmp_path: Path) -> Path:
@@ -34,11 +36,6 @@ def write_protocol(tmp_path: Path) -> Path:
     path = tmp_path / "protocol.yaml"
     path.write_text(yaml.safe_dump(data), encoding="utf-8")
     return path
-
-
-def criteria_version(tmp_path: Path) -> str:
-    """The version of CRITERIA, as the protocol computes it."""
-    return load_protocol(write_protocol(tmp_path)).criteria.version
 
 
 def record(
@@ -77,7 +74,7 @@ def record(
                 "answered_by": "claude-opus-5-5",
                 "effort": "low",
                 "prompt_version": "1",
-                "criteria_version": "c-0",
+                "criteria_version": CURRENT,
                 "run": "20261215T100000Z",
                 "at": "2026-12-15T10:00:00+00:00",
                 "title_only": False,
@@ -179,8 +176,10 @@ def test_the_report_file(tmp_path: Path) -> None:
         ("exclude", "borderline", 1),
     )
     records.append(record(50, None, "exclude"))
+    records.append(record(51, "include", "exclude", criteria_version="c-0"))
     write_corpus(out, records)
     protocol = load_protocol(write_protocol(tmp_path))
+    assert protocol.criteria.version == CURRENT
     report = write_report(protocol, out, "title_abstract", NOW)
     assert report.path == out / "reviews" / "screening_report_2026-12-16.md"
     text = report.path.read_text(encoding="utf-8")
@@ -188,8 +187,8 @@ def test_the_report_file(tmp_path: Path) -> None:
     assert text.startswith("# LLM second screening: demo version 2\n")
     assert "- LLM answers: 11" in text
     assert "- Model: claude-opus-5-5 (effort low)" in text
-    assert f"(the protocol's now: {protocol.criteria.version})" in text
-    assert "- Answers given against earlier criteria: 11" in text
+    assert f"criteria version: {CURRENT} (the protocol's current" in text
+    assert "left out of every figure: 1 (`papervisor screen`" in text
     assert "- Agreement: 8 of 10 (80%)" in text
     assert "- Cohen's kappa: 0.60" in text
     assert "| include | 4 | 0 | 1 | 5 |" in text
@@ -209,14 +208,12 @@ def test_the_report_file(tmp_path: Path) -> None:
 
 def test_the_paragraph_names_what_actually_answered(tmp_path: Path) -> None:
     """Fallback models, title-only records, several dates, current criteria."""
-    current = criteria_version(tmp_path)
     records = [
-        record(1, "include", "include", criteria_version=current),
+        record(1, "include", "include"),
         record(
             2,
             "exclude",
             "exclude",
-            criteria_version=current,
             answered_by="claude-other-1",
             title_only=True,
             at="2026-12-16T09:00:00+00:00",
@@ -265,3 +262,42 @@ def test_cli_screen_report(
         main()
     assert exited.value.code == 1
     assert "no LLM answers at full text" in capsys.readouterr().err
+
+
+def test_agreement_is_on_first_decisions_recall_on_current() -> None:
+    """A decision changed after seeing the LLM does not raise the agreement."""
+    changed = record(1, "exclude", "include")
+    changed["screening_history"].append(
+        {
+            "stage": "title_abstract",
+            "decision": "include",
+            "screened_by": "ada",
+            "human_override": True,
+        }
+    )
+    result = compare([changed, record(2, "include", "include")])
+    assert result.table["exclude", "include"] == 1  # the first decision
+    assert (result.agreed, result.disagreed) == (1, 1)
+    assert (result.changed, result.still_disagree) == (1, 0)
+    assert (result.person_includes, result.recalled) == (2, 2)  # current
+
+
+def test_answers_against_other_criteria_are_left_out() -> None:
+    """With the current criteria version, stale answers are only counted."""
+    records = [
+        record(1, "include", "exclude", criteria_version="c-0"),
+        record(2, "include", "include"),
+    ]
+    result = compare(records, criteria_version=CURRENT)
+    assert result.stale == 1 and result.compared == 1 and len(result.answers) == 1
+    assert (result.person_includes, result.recalled) == (1, 1)
+    assert compare(records).compared == 2  # no version: every answer
+
+
+def test_a_report_of_only_stale_answers_is_an_error(tmp_path: Path) -> None:
+    """Nothing comparable: rerun `papervisor screen` first."""
+    out = tmp_path / "out"
+    write_corpus(out, [record(1, "include", "include", criteria_version="c-0")])
+    protocol = load_protocol(write_protocol(tmp_path))
+    with pytest.raises(ReportError, match="all 1 LLM answers at title/abstract"):
+        write_report(protocol, out, "title_abstract", NOW)

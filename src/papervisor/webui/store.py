@@ -130,10 +130,18 @@ class ReviewStore:
             "llm_screened": sum(has_llm_answer(record) for record in records),
             "agreement": [
                 agreement
-                for agreement in (compare(records, stage) for stage in STAGES)
+                for agreement in (
+                    compare(records, stage, self._criteria_version())
+                    for stage in STAGES
+                )
                 if agreement.compared
             ],
         }
+
+    def _criteria_version(self) -> Optional[str]:
+        """The criteria LLM answers must match to be compared, if any."""
+        criteria = self.protocol.criteria
+        return criteria.version if criteria else None
 
     def llm_screened(self) -> bool:
         """Whether an LLM has answered for any record (``papervisor screen``)."""

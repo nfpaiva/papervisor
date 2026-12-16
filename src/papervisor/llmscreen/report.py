@@ -36,6 +36,10 @@ NO_ANSWERS = (
     "no LLM answers at {stage}: run 'papervisor screen' first "
     "(see 'papervisor screen --help')"
 )
+ALL_STALE = (
+    "all {count} LLM answers at {stage} were given against earlier criteria: "
+    "rerun 'papervisor screen' to answer against the protocol's current ones"
+)
 
 
 class ReportError(ValueError):
@@ -55,9 +59,12 @@ def write_report(
     protocol: Protocol, out_dir: Path, stage: str, now: datetime
 ) -> Report:
     """Compare the screeners at ``stage`` and write the report file."""
-    agreement = compare(load_corpus(Path(out_dir)), stage)
+    agreement = compare(load_corpus(Path(out_dir)), stage, protocol.criteria.version)
+    name = STAGE_NAMES.get(stage, stage)
     if not agreement.answers:
-        raise ReportError(NO_ANSWERS.format(stage=STAGE_NAMES.get(stage, stage)))
+        if agreement.stale:
+            raise ReportError(ALL_STALE.format(count=agreement.stale, stage=name))
+        raise ReportError(NO_ANSWERS.format(stage=name))
     text = to_markdown(protocol, agreement, now)
     path = free_path(Path(out_dir) / REVIEWS_DIR, f"screening_report_{now:%Y-%m-%d}")
     with atomic_write(path) as handle:
@@ -86,7 +93,7 @@ def free_path(folder: Path, base: str) -> Path:
 def to_markdown(protocol: Protocol, agreement: Agreement, now: datetime) -> str:
     """The whole report."""
     stage = STAGE_NAMES.get(agreement.stage, agreement.stage)
-    about = _about(agreement.answers, protocol.criteria.version)
+    about = _about(agreement.answers)
     lines = [
         f"# LLM second screening: {protocol.id} version {protocol.version}",
         "",
@@ -95,13 +102,13 @@ def to_markdown(protocol: Protocol, agreement: Agreement, now: datetime) -> str:
         f"- LLM answers: {len(agreement.answers)}",
         f"- Model: {about['models']} (effort {about['efforts']})",
         f"- Prompt version: {about['prompts']}; criteria version: "
-        f"{about['criteria']} (the protocol's now: {protocol.criteria.version})",
+        f"{protocol.criteria.version} (the protocol's current criteria)",
         f"- Answered: {about['when']}; runs {about['runs']}",
     ]
-    if about["stale"]:
+    if agreement.stale:
         lines.append(
-            f"- Answers given against earlier criteria: {about['stale']} "
-            "(`papervisor screen` asks again for them)"
+            f"- Answers given against earlier criteria, left out of every "
+            f"figure: {agreement.stale} (`papervisor screen` asks again for them)"
         )
     if about["title_only"]:
         lines.append(f"- Answered from the title alone: {about['title_only']}")
@@ -128,15 +135,19 @@ def _agreement(agreement: Agreement) -> List[str]:
     lines = [
         f"Both screened {_records(agreement.compared)}; you decided as "
         f"{_counts(agreement.reviewers)}. Include and borderline count as one "
-        "side, exclude as the other.",
+        "side, exclude as the other. Your first decision at this stage is "
+        "compared: made before the LLM's answer was shown, it is your "
+        "independent judgement.",
         "",
         f"- Agreement: {agreement.agreed} of {agreement.compared} "
         f"({_percent(agreement.agreed, agreement.compared)})",
         f"- Cohen's kappa: {_kappa(agreement.kappa)}",
-        f"- Disagreements: {agreement.disagreed} (listed in the browser under "
-        '"Person and LLM disagree")',
+        f"- Disagreements: {agreement.disagreed}",
+        f"- First decisions you later moved to the other side: {agreement.changed}",
+        f"- Still disagreeing now: {agreement.still_disagree} (listed in the "
+        'browser under "Person and LLM disagree")',
         "",
-        "| You \\ LLM | " + " | ".join(ORDER) + " | total |",
+        "| Your first decision \\ LLM | " + " | ".join(ORDER) + " | total |",
         "|---|" + "---:|" * (len(ORDER) + 1),
     ]
     for person in ORDER:
@@ -154,8 +165,8 @@ def _recall(agreement: Agreement) -> List[str]:
     lines = []
     if agreement.person_includes:
         lines.append(
-            f"Of the {_records(agreement.person_includes)} you included at this "
-            f"stage, the LLM let {agreement.recalled} through (include or "
+            f"Of the {_records(agreement.person_includes)} you include now at "
+            f"this stage, the LLM let {agreement.recalled} through (include or "
             f"borderline): recall {_percent(agreement.recalled, agreement.person_includes)}."
         )
     else:
@@ -186,7 +197,7 @@ def methods_paragraph(agreement: Agreement, about: Dict[str, Any]) -> str:
         f"{subject} screened by the reviewer and, as a second screener, by a "
         f"large language model, {about['models']} (effort {about['efforts']}), "
         f"through papervisor's screen command (prompt version {about['prompts']}, "
-        f"criteria version {about['criteria']}), {about['when']}. For each of {_records(len(agreement.answers))} the "
+        f"criteria version {agreement.criteria_version}), {about['when']}. For each of {_records(len(agreement.answers))} the "
         "model was given the title, year, venue and abstract with the "
         "protocol's eligibility criteria, and answered include, exclude "
         "(naming the criterion) or borderline, with a reason; it was told to "
@@ -197,39 +208,38 @@ def methods_paragraph(agreement: Agreement, about: Dict[str, Any]) -> str:
             f"Records with no abstract ({about['title_only']}) were screened on "
             "the title alone."
         )
-    if about["stale"]:
-        text.append(
-            f"Of the answers, {about['stale']} {_were(about['stale'])} given "
-            "against an earlier wording of the criteria."
-        )
     text.append(
         "Its answers were kept apart from the reviewer's decisions and shown "
         "to the reviewer only after they had decided a record."
     )
     if agreement.compared:
         text.append(
-            f"On the {_records(agreement.compared)} both screened, the reviewer "
-            f"and the model agreed on {agreement.agreed} "
+            f"On the {_records(agreement.compared)} both screened, the "
+            "reviewer's first decisions and the model's answers agreed on "
+            f"{agreement.agreed} "
             f"({_percent(agreement.agreed, agreement.compared)}; Cohen's kappa "
             f"{_kappa(agreement.kappa)}), counting include and borderline "
             "together against exclude."
         )
     if agreement.person_includes:
         text.append(
-            f"Of the {_records(agreement.person_includes)} the reviewer included, "
+            f"Of the {_records(agreement.person_includes)} the reviewer finally "
+            "included, "
             f"the model let {agreement.recalled} through "
             f"({_percent(agreement.recalled, agreement.person_includes)})."
         )
     if agreement.disagreed:
         text.append(
             f"The {_records(agreement.disagreed)} on which they disagreed "
-            f"{_were(agreement.disagreed)} listed for the reviewer to re-examine."
+            f"{_were(agreement.disagreed)} listed for the reviewer to "
+            f"re-examine; the reviewer changed {agreement.changed} of their "
+            "first decisions."
         )
     text.append("Every decision was the reviewer's; the model decided no record.")
     return " ".join(text)
 
 
-def _about(answers: List[Dict[str, Any]], criteria_version: str) -> Dict[str, Any]:
+def _about(answers: List[Dict[str, Any]]) -> Dict[str, Any]:
     """What the answers say about the model, versions, runs and dates."""
     dates = sorted(str(a.get("at") or "")[:10] for a in answers if a.get("at"))
     return {
@@ -238,10 +248,8 @@ def _about(answers: List[Dict[str, Any]], criteria_version: str) -> Dict[str, An
         ),
         "efforts": _counts(Counter(str(a.get("effort")) for a in answers)),
         "prompts": _counts(Counter(str(a.get("prompt_version")) for a in answers)),
-        "criteria": _counts(Counter(str(a.get("criteria_version")) for a in answers)),
         "runs": _counts(Counter(str(a.get("run")) for a in answers)),
         "when": _when(dates),
-        "stale": sum(a.get("criteria_version") != criteria_version for a in answers),
         "title_only": sum(bool(a.get("title_only")) for a in answers),
     }
 

@@ -546,6 +546,7 @@ def test_disagreements_are_across_the_exclusion_line(tmp_path: Path) -> None:
     # Records 1-4 both screened: 2 on the same side, kappa (0.5 - 0.5) / 0.5.
     assert "agree on 2 of 4 records (50%, Cohen's κ 0.00)" in overview
     assert "it let through 1 of your 2 includes (recall 50%)" in overview
+    assert ">2 still disagree</a>" in overview
     listed = client.get("/records?show=disagree").get_data(True)
     assert "2 records" in listed
     assert "Paper 1 on" in listed and "Paper 3 on" in listed
@@ -597,3 +598,18 @@ def test_the_criterion_is_chosen_from_the_protocol(tmp_path: Path) -> None:
     assert read_corpus(out)["doi:10.1000/1"]["screen_criterion"] == "EC2"
     plain, _ = app_for(tmp_path / "plain", [record(1)])
     assert 'name="criterion" placeholder' in page(plain, "doi:10.1000/1")
+
+
+def test_the_overview_leaves_out_answers_to_earlier_criteria(tmp_path: Path) -> None:
+    """An answer given against other criteria is counted, not compared."""
+    records = [record(1, llm_screen=llm("exclude", "EC2"), **person("include"))]
+    client, _ = app_for(tmp_path, records, criteria=CRITERIA)
+    overview = client.get("/").get_data(True)
+    assert "Cohen" not in overview  # nothing left to compare
+    current = client.application.config["STORE"].protocol.criteria.version
+    records[0]["llm_screen"]["title_abstract"]["criteria_version"] = current
+    records.append(record(2, llm_screen=llm("exclude"), **person("include")))
+    client, _ = app_for(tmp_path, records, criteria=CRITERIA)
+    overview = client.get("/").get_data(True)
+    assert "agree on 0 of 1 record (0%" in overview
+    assert "1 answer given against earlier criteria is left out." in overview

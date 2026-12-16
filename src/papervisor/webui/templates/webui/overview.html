@@ -14,9 +14,9 @@
 {% if llm_screened %}
 <p class="muted">An LLM has screened {{ llm_screened }} record{{ "" if llm_screened == 1 else "s" }} as a second screener. Its answers are never decisions: each shows on the record page once you have decided there, and the records where you and it disagree are listed for you to look at again.</p>
 {% for result in agreement %}
-<p>{{ stage_labels.get(result.stage, result.stage) }}: you and the LLM agree on {{ result.agreed }} of {{ result.compared }} record{{ "" if result.compared == 1 else "s" }} ({{ (100 * result.agreed / result.compared) | round | int }}%{% if result.kappa is not none %}, Cohen's κ {{ "%.2f" | format(result.kappa) }}{% endif %}){% if result.person_includes %}; it let through {{ result.recalled }} of your {{ result.person_includes }} include{{ "" if result.person_includes == 1 else "s" }} (recall {{ (100 * result.recalled / result.person_includes) | round | int }}%){% endif %}.
-  {% if result.disagreed %}<a href="{{ url_for('records', show='disagree') }}">{{ result.disagreed }} disagreement{{ "" if result.disagreed == 1 else "s" }}</a>.{% endif %}
-  <span class="muted"><code>papervisor screen-report</code> writes the full figures and a methods paragraph.</span></p>
+<p>{{ stage_labels.get(result.stage, result.stage) }}: your first decisions and the LLM agree on {{ result.agreed }} of {{ result.compared }} record{{ "" if result.compared == 1 else "s" }} ({{ (100 * result.agreed / result.compared) | round | int }}%{% if result.kappa is not none %}, Cohen's κ {{ "%.2f" | format(result.kappa) }}{% endif %}){% if result.person_includes %}; it let through {{ result.recalled }} of your {{ result.person_includes }} include{{ "" if result.person_includes == 1 else "s" }} (recall {{ (100 * result.recalled / result.person_includes) | round | int }}%){% endif %}.
+  {% if result.still_disagree %}<a href="{{ url_for('records', show='disagree') }}">{{ result.still_disagree }} still disagree{{ "s" if result.still_disagree == 1 }}</a>.{% endif %}
+  <span class="muted">{% if result.stale %}{{ result.stale }} answer{{ "" if result.stale == 1 else "s" }} given against earlier criteria {{ "is" if result.stale == 1 else "are" }} left out. {% endif %}<code>papervisor screen-report</code> writes the full figures and a methods paragraph.</span></p>
 {% endfor %}
 {% endif %}
 
