@@ -2,14 +2,17 @@
 
 import argparse
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ..corpus.screening import STAGES, TITLE_ABSTRACT
 from ..llm import DEFAULT_MODEL, EFFORTS, ClaudeClient, LLMClient
 from ..protocol.loader import load_protocol
 from ..protocol.model import Protocol
 from .cost import OUTPUT_TOKENS_PER_RECORD, estimate
 from .prompt import system_prompt, user_content
+from .report import STAGE_NAMES, write_report
 from .runner import (
     DEFAULT_EFFORT,
     DEFAULT_WORKERS,
@@ -71,6 +74,56 @@ def register_screen_parser(subparsers: Any) -> None:
         action="store_true",
         help="Show what would be sent and a rough cost; send nothing",
     )
+
+
+def register_screen_report_parser(subparsers: Any) -> None:
+    """Add the ``screen-report`` command."""
+    parser = subparsers.add_parser(
+        "screen-report",
+        help="Compare your screening decisions with the LLM's answers, and "
+        "draft a methods paragraph",
+    )
+    parser.add_argument("--protocol", required=True, help="Review protocol YAML file")
+    parser.add_argument(
+        "--out", required=True, help="The review folder ('papervisor search --out')"
+    )
+    parser.add_argument(
+        "--stage",
+        choices=STAGES,
+        default=TITLE_ABSTRACT,
+        help=f"The stage to compare (default {TITLE_ABSTRACT})",
+    )
+
+
+def run_screen_report_command(args: argparse.Namespace) -> int:
+    """Run ``screen-report``; return the exit code."""
+    try:
+        protocol = load_protocol(args.protocol)
+        report = write_report(
+            protocol, Path(args.out), args.stage, datetime.now(timezone.utc)
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    agreement = report.agreement
+    print(
+        f"{STAGE_NAMES[args.stage].capitalize()}: {len(agreement.answers)} LLM "
+        f"answers; {agreement.compared} screened by you too."
+    )
+    if agreement.compared:
+        kappa = agreement.kappa
+        print(
+            f"Agreement {agreement.agreed}/{agreement.compared}; Cohen's kappa "
+            f"{'not defined' if kappa is None else f'{kappa:.2f}'}; "
+            f"disagreements: {agreement.disagreed}."
+        )
+    if agreement.person_includes:
+        print(
+            f"Recall: the LLM let {agreement.recalled} of your "
+            f"{agreement.person_includes} includes through."
+        )
+    print(f"Report: {report.path}")
+    return 0
 
 
 def run_screen_command(args: argparse.Namespace) -> int:

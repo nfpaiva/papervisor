@@ -143,6 +143,7 @@ def create_app(
             out_dir=store.out_dir,
             reviewer=store.reviewer,
             llm_screened=summary["llm_screened"],
+            agreement=summary["agreement"],
         )
 
     @app.route("/records")

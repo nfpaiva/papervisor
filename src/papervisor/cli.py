@@ -7,7 +7,12 @@ from typing import Callable, Dict
 from .corpus.commands import register_corpus_parsers, run_corpus_command
 from .dedupe.commands import register_dedupe_parser, run_dedupe_command
 from .fulltext.commands import register_fulltext_parser, run_fulltext_command
-from .llmscreen.commands import register_screen_parser, run_screen_command
+from .llmscreen.commands import (
+    register_screen_parser,
+    register_screen_report_parser,
+    run_screen_command,
+    run_screen_report_command,
+)
 from .migrate.commands import register_migrate_parser, run_migrate_command
 from .protocol.commands import register_protocol_parser, run_protocol_command
 from .search.commands import register_search_parser, run_search_command
@@ -23,6 +28,7 @@ COMMANDS: Dict[str, Callable[[argparse.Namespace], int]] = {
     "import-decisions": run_corpus_command,
     "prisma": run_corpus_command,
     "screen": run_screen_command,
+    "screen-report": run_screen_report_command,
     "fulltext": run_fulltext_command,
     "web": run_web_command,
     "migrate": run_migrate_command,
@@ -41,6 +47,7 @@ def main() -> None:
     register_snowball_parser(subparsers)
     register_corpus_parsers(subparsers)
     register_screen_parser(subparsers)
+    register_screen_report_parser(subparsers)
     register_fulltext_parser(subparsers)
     register_web_parser(subparsers)
     register_migrate_parser(subparsers)

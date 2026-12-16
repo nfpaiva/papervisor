@@ -204,6 +204,12 @@ papervisor screen --protocol path/to/protocol.yaml --out ~/reviews/my_review --d
 # Try a few records first, then screen the rest (a rerun skips records already answered)
 papervisor screen --protocol path/to/protocol.yaml --out ~/reviews/my_review --limit 20
 papervisor screen --protocol path/to/protocol.yaml --out ~/reviews/my_review
+
+# Screen in the browser as usual; then look again at the records where you and the LLM disagree
+papervisor web --protocol path/to/protocol.yaml --out ~/reviews/my_review
+
+# Agreement, kappa, recall and a draft methods paragraph
+papervisor screen-report --protocol path/to/protocol.yaml --out ~/reviews/my_review
 ```
 
 Many reviews have two people screen every record and settle their disagreements. Here one of the two is an LLM, so it adds a check instead of replacing a person: it can catch records excluded too quickly, and it never decides a record. This follows the 2025 position of Cochrane, the Campbell Collaboration, JBI and CEE on AI in evidence synthesis: the reviewers stay accountable for every decision and report the tool's use.
@@ -216,6 +222,7 @@ Many reviews have two people screen every record and settle their disagreements.
 - **Model and access:** Anthropic's Claude, `claude-opus-5-5` at effort `low` by default (`--model`, `--effort`). Install the `llm` extra and sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`. Each record is a paid API call: `--dry-run` estimates the cost first. `--workers` (default 4) sets how many records are asked about at once.
 - **Reruns:** a record is skipped when the same model already answered it from the same text: the same prompt, criteria and record. A record whose text changed (say an abstract found by a later search) is asked again; `--redo` asks for every record. Ctrl-C stops a run: requests not yet sent are dropped, and the answers to those already sent are kept.
 - **Reading its answers:** in the browser (`papervisor web`), screening is blind. A record's page says the LLM has answered, but shows the answer only once you have decided at that stage, so it cannot sway you. The "Person and LLM disagree" list then gathers the records where one of you excluded and the other did not (include and borderline count as the same side), for you to look at again; change your decision there if you agree with the LLM. `papervisor web --show-llm` shows the answers at once, for a review that chooses not to screen blind.
+- **Reporting it:** `papervisor screen-report` compares the records both of you screened, with include and borderline counted as one side and exclude as the other. It gives percent agreement, Cohen's kappa, the 3×3 table of your decisions against the LLM's, and recall: of the records you included, how many the LLM let through (and, once you have full-text decisions, how many of your full-text includes it let through at title/abstract). Recall is the figure to watch, since a record the LLM would have excluded is one it would have lost. It writes `reviews/screening_report_{date}.md` in the review folder, ending with a draft paragraph for your methods section: model, effort, prompt and criteria versions, dates, records screened and the figures. The overview page in the browser shows agreement and recall as you go. `--stage full_text` reports at full text instead.
 
 #### Snowballing
 
