@@ -21,9 +21,16 @@ from ..corpus.decisions import (
     write_import,
 )
 from ..corpus.prisma import compute_prisma, write_prisma
-from ..corpus.screening import FULL_TEXT, STAGES, current_decisions, furthest
+from ..corpus.screening import (
+    EXCLUDE,
+    FULL_TEXT,
+    STAGES,
+    current_decisions,
+    furthest,
+)
 from ..dedupe.corpus import CORPUS_JSONL, corpus_lock, read_jsonl
 from ..fulltext.files import resolve_inside
+from ..llmscreen.runner import LLM_SCREEN
 from ..protocol.loader import load_protocol
 from ..protocol.model import Protocol
 
@@ -31,7 +38,7 @@ WEB_SOURCE = "web"
 DEFAULT_REVIEWER = "web"
 
 # List filters: what a record's current decisions must look like.
-FILTERS = ("all", "to_screen", "include", "exclude", "borderline")
+FILTERS = ("all", "to_screen", "include", "exclude", "borderline", "disagree")
 
 
 @dataclass(frozen=True)
@@ -119,7 +126,12 @@ class ReviewStore:
                 for show in FILTERS
             },
             "prisma": compute_prisma(records),
+            "llm_screened": sum(has_llm_answer(record) for record in records),
         }
+
+    def llm_screened(self) -> bool:
+        """Whether an LLM has answered for any record (``papervisor screen``)."""
+        return any(has_llm_answer(record) for record in self.records())
 
     def listed(self, show: str = "all", query: str = "") -> List[Dict[str, Any]]:
         """Records matching a list filter and a text search, in corpus order."""
@@ -188,10 +200,54 @@ def current_decision(record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return furthest(current_decisions(record))
 
 
+def person_decision(record: Dict[str, Any], stage: str) -> Optional[Dict[str, Any]]:
+    """The record's current decision at ``stage``, if a person made it.
+
+    Only a decision marked ``human_override`` counts: one a tool imported
+    is not the person's, so it neither reveals the LLM's answer nor makes
+    a disagreement.
+    """
+    current = current_decisions(record).get(stage)
+    return current if current is not None and current.get("human_override") else None
+
+
+def llm_answer(record: Dict[str, Any], stage: str) -> Optional[Dict[str, Any]]:
+    """The LLM's answer at ``stage`` (from ``papervisor screen``), if any."""
+    answers = record.get(LLM_SCREEN)
+    answer = answers.get(stage) if isinstance(answers, dict) else None
+    return answer if isinstance(answer, dict) and answer.get("decision") else None
+
+
+def has_llm_answer(record: Dict[str, Any]) -> bool:
+    """Whether the LLM has answered for this record at any stage."""
+    return any(llm_answer(record, stage) for stage in STAGES)
+
+
+def disagrees(record: Dict[str, Any], stage: str) -> bool:
+    """Whether the person and the LLM fall on different sides at ``stage``.
+
+    Include and borderline are one side (the record goes on), exclude the
+    other: an LLM borderline beside a person's include is not a
+    disagreement, an LLM include beside a person's exclude is.
+    """
+    person = person_decision(record, stage)
+    answer = llm_answer(record, stage)
+    if person is None or answer is None:
+        return False
+    return bool((person.get("decision") == EXCLUDE) != (answer["decision"] == EXCLUDE))
+
+
+def disagreeing_stages(record: Dict[str, Any]) -> List[str]:
+    """The stages at which the person and the LLM disagree."""
+    return [stage for stage in STAGES if disagrees(record, stage)]
+
+
 def _shown(record: Dict[str, Any], show: str) -> bool:
     """Whether a record passes a list filter (on its current decision)."""
     if show == "all":
         return True
+    if show == "disagree":
+        return bool(disagreeing_stages(record))
     current = current_decision(record)
     if show == "to_screen":
         return current is None
@@ -221,5 +277,10 @@ __all__ = [
     "ReviewStore",
     "Snapshot",
     "current_decision",
+    "disagreeing_stages",
+    "disagrees",
+    "has_llm_answer",
+    "llm_answer",
+    "person_decision",
     "stages_open",
 ]

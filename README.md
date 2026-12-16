@@ -215,6 +215,7 @@ Many reviews have two people screen every record and settle their disagreements.
 - **What is kept:** a `runs/{timestamp}/` folder (`kind: llm_screening`) with the model, the effort, the prompt and criteria versions, and `responses.jsonl`: per record, the text sent and the answer as received. A rerun can give other answers, so this file is the record.
 - **Model and access:** Anthropic's Claude, `claude-opus-5-5` at effort `low` by default (`--model`, `--effort`). Install the `llm` extra and sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`. Each record is a paid API call: `--dry-run` estimates the cost first. `--workers` (default 4) sets how many records are asked about at once.
 - **Reruns:** a record is skipped when the same model already answered it from the same text: the same prompt, criteria and record. A record whose text changed (say an abstract found by a later search) is asked again; `--redo` asks for every record. Ctrl-C stops a run: requests not yet sent are dropped, and the answers to those already sent are kept.
+- **Reading its answers:** in the browser (`papervisor web`), screening is blind. A record's page says the LLM has answered, but shows the answer only once you have decided at that stage, so it cannot sway you. The "Person and LLM disagree" list then gathers the records where one of you excluded and the other did not (include and borderline count as the same side), for you to look at again; change your decision there if you agree with the LLM. `papervisor web --show-llm` shows the answers at once, for a review that chooses not to screen blind.
 
 #### Snowballing
 
@@ -282,10 +283,10 @@ papervisor web --protocol path/to/protocol.yaml --out ~/reviews/my_review --revi
 One server shows one review, read from `corpus.jsonl` in `--out`; nothing about the review is kept anywhere else. To open another review, stop the server and start it with that review's `--protocol` and `--out`.
 
 - **Overview:** counts by current decision, and the PRISMA flow.
-- **Records:** every record, filtered by decision (to screen, included, excluded, borderline) and searched by title, author, venue or id.
+- **Records:** every record, filtered by decision (to screen, included, excluded, borderline, and, once `papervisor screen` has run, where you and the LLM disagree) and searched by title, author, venue or id.
 - **A record:** its metadata, abstract and links, its decision at each stage, and its history. Records are addressed by `record_id`; an old id from `aliases` leads to the current record.
 - **Full text:** its status, links to open the PDF and its text, and three ways to get it: find and download (as `papervisor fulltext`), download from a link you give, or upload a file.
-- **Deciding:** include, exclude or borderline, with an optional criterion and reason, at title/abstract, or at full text once the record has its full text (`fulltext_path`). By default the next record to screen opens after each decision.
+- **Deciding:** include, exclude or borderline, with an optional criterion (chosen from the protocol's `criteria` when it has them) and reason, at title/abstract, or at full text once the record has its full text (`fulltext_path`). By default the next record to screen opens after each decision.
 
 A decision made here goes through the same path as `import-decisions`: it is checked, kept in `screening_history` (source `web`), marked `human_override` with `--reviewer` as `screened_by`, and `prisma.json` is recomputed. Commands run while the server is up show at once. Commands that write the corpus and the web UI take turns through a lock file (`.corpus.lock`), so neither loses the other's changes. The server listens on this computer only, unless `--host` says otherwise. It also answers only requests addressed to this computer (`localhost`, `127.0.0.1`), to `--host`, or to names given with `--allow-host`, so a web page cannot reach it under another name (DNS rebinding).
 

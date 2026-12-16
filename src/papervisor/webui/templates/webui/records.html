@@ -4,7 +4,7 @@
 <h1>Records</h1>
 <div class="row">
   <div class="filters">
-    {% for show_option, label in filter_labels.items() %}
+    {% for show_option, label in filter_labels.items() if show_option != "disagree" or llm_screened %}
       <a href="{{ url_for('records', show=show_option, q=query or None) }}" class="{{ 'here' if show_option == show }}">{{ label }}</a>
     {% endfor %}
   </div>
@@ -17,7 +17,7 @@
 <p class="muted">{{ matching }} record{{ "" if matching == 1 else "s" }}{% if pages > 1 %} · page {{ page }} of {{ pages }}{% endif %}</p>
 
 <table>
-  <thead><tr><th>Title</th><th>Year</th><th>Authors</th><th>Decision</th></tr></thead>
+  <thead><tr><th>Title</th><th>Year</th><th>Authors</th><th>Decision</th>{% if show == "disagree" %}<th>LLM</th>{% endif %}</tr></thead>
   <tbody>
   {% for record in records %}
     <tr>
@@ -28,9 +28,15 @@
       {% set current = decision_of(record) %}
       <td>{% if current %}<span class="badge {{ current.decision }}">{{ current.decision }}</span>
         <span class="muted">{{ stage_labels.get(current.stage, current.stage) }}</span>{% endif %}</td>
+      {% if show == "disagree" %}{# the person has decided here: no longer blind #}
+      <td>{% for stage in disagreeing_stages(record) %}{% set answer = llm_answer(record, stage) %}
+        <div><span class="badge {{ answer.decision }}">{{ answer.decision }}</span>
+          <span class="muted">{{ stage_labels.get(stage, stage) }}{% if answer.criterion %} · {{ answer.criterion }}{% endif %} · you: {{ person_decision(record, stage).decision }}</span></div>
+      {% endfor %}</td>
+      {% endif %}
     </tr>
   {% else %}
-    <tr><td colspan="4" class="muted">No records match.</td></tr>
+    <tr><td colspan="{{ 5 if show == 'disagree' else 4 }}" class="muted">No records match.</td></tr>
   {% endfor %}
   </tbody>
 </table>

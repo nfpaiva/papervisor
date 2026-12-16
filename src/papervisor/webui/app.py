@@ -9,6 +9,12 @@ current one):
 - ``/record?id=``: one record, its decisions and history, its full text,
   and the form to decide at title/abstract or (once its full text is there)
   full text;
+- ``/records?show=disagree``: records where the person and the LLM
+  (``papervisor screen``) fall on different sides of a stage.
+
+Screening is blind by default (#49): a stage's LLM answer shows on the
+record page only once the person has decided at that stage, so it cannot
+sway the decision; ``show_llm`` shows it at once.
 - ``/fulltext/...``: getting and serving full texts (see
   :mod:`.fulltext_routes`).
 
@@ -53,6 +59,10 @@ from .store import (
     DecisionsError,
     ReviewStore,
     current_decision,
+    disagreeing_stages,
+    disagrees,
+    llm_answer,
+    person_decision,
     stages_open,
 )
 
@@ -64,6 +74,7 @@ FILTER_LABELS = {
     "include": "Included",
     "exclude": "Excluded",
     "borderline": "Borderline",
+    "disagree": "Person and LLM disagree",
 }
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 # Listening addresses, not names: never accepted as a Host header.
@@ -74,12 +85,14 @@ def create_app(
     store: ReviewStore,
     allowed_hosts: Iterable[str] = (),
     retriever: Optional[Retriever] = None,
+    show_llm: bool = False,
 ) -> Flask:
     """Build the Flask app serving ``store``'s review.
 
     Only requests for this computer's names, or for ``allowed_hosts``, are
     served. ``retriever`` gets full texts (by default with the environment's
-    API keys and contact address, as ``papervisor fulltext``).
+    API keys and contact address, as ``papervisor fulltext``). ``show_llm``
+    shows the LLM's answers before the person decides (not blind).
     """
     hosts = LOCAL_HOSTS | {_hostname(h) for h in allowed_hosts} - ANY_ADDRESS
     app = Flask(__name__)
@@ -109,6 +122,7 @@ def create_app(
             "filter_labels": FILTER_LABELS,
             "token": form_token(),
             "decision_of": current_decision,
+            "criteria": store.protocol.criteria,
         }
 
     @app.route("/")
@@ -128,6 +142,7 @@ def create_app(
             prisma_text=render_prisma(summary["prisma"]),
             out_dir=store.out_dir,
             reviewer=store.reviewer,
+            llm_screened=summary["llm_screened"],
         )
 
     @app.route("/records")
@@ -149,6 +164,10 @@ def create_app(
             query=query,
             page=page,
             pages=pages,
+            llm_screened=show == "disagree" or store.llm_screened(),
+            disagreeing_stages=disagreeing_stages,
+            llm_answer=llm_answer,
+            person_decision=person_decision,
         )
 
     @app.route("/record")
@@ -172,6 +191,7 @@ def create_app(
             all_stages=STAGES,
             choices=DECISIONS,
             next_record=next_record,
+            llm=_llm_answers(found, show_llm),
         )
 
     @app.route("/decide", methods=["POST"])
@@ -219,6 +239,24 @@ def create_app(
     return app
 
 
+def _llm_answers(record: Dict[str, Any], show_llm: bool) -> Dict[str, Any]:
+    """Per stage with an LLM answer: the answer, and whether it may be shown.
+
+    Blind screening: hidden until the person has decided at that stage,
+    unless ``show_llm``.
+    """
+    answers = {}
+    for stage in STAGES:
+        answer = llm_answer(record, stage)
+        if answer is not None:
+            answers[stage] = {
+                "answer": answer,
+                "shown": show_llm or person_decision(record, stage) is not None,
+                "disagrees": disagrees(record, stage),
+            }
+    return answers
+
+
 def _next_target(store: ReviewStore, record_id: str) -> str:
     """Where to go after a decision: the next record to screen, if asked."""
     if request.form.get("then") == "next":
@@ -252,6 +290,8 @@ def make_app(
     out_dir: Path,
     reviewer: Optional[str] = None,
     allowed_hosts: Iterable[str] = (),
+    show_llm: bool = False,
 ) -> Flask:
     """Build the app for the review of ``protocol_path`` in ``out_dir``."""
-    return create_app(ReviewStore(protocol_path, out_dir, reviewer), allowed_hosts)
+    store = ReviewStore(protocol_path, out_dir, reviewer)
+    return create_app(store, allowed_hosts, show_llm=show_llm)

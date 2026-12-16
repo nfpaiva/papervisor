@@ -16,9 +16,11 @@ from papervisor.dedupe.corpus import LOCK_FILE, corpus_lock
 from papervisor.webui import ReviewStore, create_app
 
 
-def write_protocol(tmp_path: Path) -> Path:
-    """A minimal protocol."""
-    data = {
+def write_protocol(
+    tmp_path: Path, criteria: Optional[Dict[str, Dict[str, str]]] = None
+) -> Path:
+    """A minimal protocol, with ``criteria`` if given."""
+    data: Dict[str, Any] = {
         "id": "demo",
         "version": "1",
         "title": "Routing review",
@@ -26,6 +28,8 @@ def write_protocol(tmp_path: Path) -> Path:
         "blocks": {"a": ["call center"]},
         "queries": {"q1": {"blocks": ["a"]}},
     }
+    if criteria:
+        data["criteria"] = criteria
     path = tmp_path / "protocol.yaml"
     path.write_text(yaml.safe_dump(data), encoding="utf-8")
     return path
@@ -64,13 +68,15 @@ def app_for(
     tmp_path: Path,
     records: Optional[List[Dict[str, Any]]] = None,
     reviewer: Optional[str] = "ada",
+    criteria: Optional[Dict[str, Dict[str, str]]] = None,
+    show_llm: bool = False,
 ) -> Tuple[FlaskClient, Path]:
     """A test client over a corpus in tmp_path/out, and that directory."""
     out = tmp_path / "out"
     if records is not None:
         write_corpus(out, records)
-    store = ReviewStore(write_protocol(tmp_path), out, reviewer)
-    app = create_app(store)
+    store = ReviewStore(write_protocol(tmp_path, criteria), out, reviewer)
+    app = create_app(store, show_llm=show_llm)
     app.config["TESTING"] = True
     return app.test_client(), out
 
@@ -414,3 +420,161 @@ def test_cli_web_answers_its_own_host_and_allowed_names(
         ("evil.example", 400),
     ):
         assert client.get("/", headers={"Host": host}).status_code == status, host
+
+
+CRITERIA = {
+    "include": {"IC1": "Routes calls in a contact center"},
+    "exclude": {"EC1": "Not about contact centers", "EC2": "No evaluation"},
+}
+
+
+def llm(decision: str, criterion: Optional[str] = None, **fields: Any) -> Any:
+    """An ``llm_screen`` field with one title/abstract answer."""
+    answer = {
+        "decision": decision,
+        "criterion": criterion,
+        "reason": f"The LLM's reason for {decision}.",
+        "model": "claude-opus-5-5",
+        "effort": "low",
+        "criteria_version": "c-00000000",
+        "at": "2026-12-16T10:00:00+00:00",
+        "title_only": False,
+        **fields,
+    }
+    return {"title_abstract": answer}
+
+
+def person(decision: str) -> Dict[str, Any]:
+    """A person's title/abstract decision, kept in the history."""
+    entry = {
+        "stage": "title_abstract",
+        "decision": decision,
+        "criterion": "EC1" if decision == "exclude" else None,
+        "screened_by": "ada",
+        "human_override": True,
+        "at": "2026-12-16T09:00:00+00:00",
+        "source": "web",
+    }
+    return {"screening_history": [entry]}
+
+
+def page(client: FlaskClient, record_id: str) -> str:
+    """A record's page."""
+    return client.get("/record", query_string={"id": record_id}).get_data(True)
+
+
+def test_the_llm_answer_shows_only_once_the_person_decides(tmp_path: Path) -> None:
+    """Blind screening: hidden before the person's decision, shown after."""
+    client, _ = app_for(tmp_path, [record(1, llm_screen=llm("exclude", "EC2"))])
+    before = page(client, "doi:10.1000/1")
+    assert "its answer shows once you decide" in before
+    assert "The LLM&#39;s reason" not in before and "EC2 ·" not in before
+    decide(client, "doi:10.1000/1", "include", then="")
+    after = page(client, "doi:10.1000/1")
+    assert "its answer shows once you decide" not in after
+    assert "The LLM&#39;s reason for exclude." in after
+    assert "claude-opus-5-5, effort low" in after
+    assert "disagrees with your decision" in after
+
+
+def test_a_tool_decision_does_not_reveal_the_llm_answer(tmp_path: Path) -> None:
+    """Only a person's decision counts: an imported one keeps it hidden."""
+    imported = record(1, screen_decision="exclude", llm_screen=llm("include"))
+    client, _ = app_for(tmp_path, [imported])
+    assert "its answer shows once you decide" in page(client, "doi:10.1000/1")
+    assert client.get("/?").get_data(True).count("Person and LLM disagree") == 1
+    assert "0 records" in client.get("/records?show=disagree").get_data(True)
+
+
+def test_show_llm_shows_the_answer_at_once(tmp_path: Path) -> None:
+    """Not blind: the answer is on the page before any decision."""
+    client, _ = app_for(
+        tmp_path, [record(1, llm_screen=llm("include", "IC1"))], show_llm=True
+    )
+    html = page(client, "doi:10.1000/1")
+    assert "The LLM&#39;s reason for include." in html
+    assert "its answer shows once you decide" not in html
+    assert "disagrees with your decision" not in html
+
+
+def test_cli_web_show_llm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`papervisor web --show-llm` builds an app that is not blind."""
+    out = tmp_path / "out"
+    write_corpus(out, [record(1, llm_screen=llm("include"))])
+    ran: Dict[str, Any] = {}
+    monkeypatch.setattr(
+        "flask.Flask.run", lambda self, **kwargs: ran.update(kwargs, app=self)
+    )
+    argv = ["papervisor", "web", "--protocol", str(write_protocol(tmp_path))]
+    monkeypatch.setattr(sys, "argv", argv + ["--out", str(out), "--show-llm"])
+    with pytest.raises(SystemExit):
+        main()
+    html = page(ran["app"].test_client(), "doi:10.1000/1")
+    assert "The LLM&#39;s reason for include." in html
+
+
+def test_disagreements_are_across_the_exclusion_line(tmp_path: Path) -> None:
+    """Include and borderline are one side, exclude the other."""
+    records = [
+        record(1, llm_screen=llm("exclude", "EC2"), **person("include")),
+        record(2, llm_screen=llm("borderline"), **person("include")),
+        record(3, llm_screen=llm("borderline"), **person("exclude")),
+        record(4, llm_screen=llm("exclude", "EC1"), **person("exclude")),
+        record(5, llm_screen=llm("include")),  # the person has not decided
+        record(6, **person("include")),  # the LLM has not answered
+    ]
+    client, _ = app_for(tmp_path, records)
+    overview = client.get("/").get_data(True)
+    tiles = re.findall(r'<span class="n">(\d+)</span>([^<]+)', overview)
+    assert ("2", "Person and LLM disagree") in [(n, t.strip()) for n, t in tiles]
+    assert "An LLM has screened 5 records" in overview
+    listed = client.get("/records?show=disagree").get_data(True)
+    assert "2 records" in listed
+    assert "Paper 1 on" in listed and "Paper 3 on" in listed
+    assert "Paper 2 on" not in listed and "Paper 5 on" not in listed
+    assert "<th>LLM</th>" in listed and "EC2 · you: include" in listed
+
+
+def test_other_lists_never_show_the_llm_answer(tmp_path: Path) -> None:
+    """Outside the disagreement filter, the list shows only the person's side."""
+    records = [record(1, llm_screen=llm("exclude", "EC2")), record(2)]
+    client, _ = app_for(tmp_path, records)
+    for show in ("all", "to_screen"):
+        html = client.get(f"/records?show={show}").get_data(True)
+        assert "<th>LLM</th>" not in html and "EC2" not in html
+        assert "Person and LLM disagree" in html  # the filter is offered
+
+
+def test_without_llm_answers_there_is_no_disagreement_filter(tmp_path: Path) -> None:
+    """A review that never ran `papervisor screen` sees no LLM anywhere."""
+    client, _ = app_for(tmp_path, [record(1)])
+    assert "Person and LLM disagree" not in client.get("/").get_data(True)
+    assert "Person and LLM disagree" not in client.get("/records").get_data(True)
+    assert "LLM" not in page(client, "doi:10.1000/1")
+
+
+def test_an_answer_to_earlier_criteria_says_so(tmp_path: Path) -> None:
+    """The criteria changed since the LLM answered: the page notes it."""
+    client, _ = app_for(
+        tmp_path, [record(1, llm_screen=llm("include"))], criteria=CRITERIA
+    )
+    html = page(client, "doi:10.1000/1")
+    assert "Answered against earlier criteria (c-00000000" not in html  # blind
+    decide(client, "doi:10.1000/1", "include", then="")
+    assert "Answered against earlier criteria (c-00000000" in page(
+        client, "doi:10.1000/1"
+    )
+
+
+def test_the_criterion_is_chosen_from_the_protocol(tmp_path: Path) -> None:
+    """A select of the protocol's codes; free text when it has none."""
+    client, out = app_for(tmp_path, [record(1)], criteria=CRITERIA)
+    html = page(client, "doi:10.1000/1")
+    assert '<select name="criterion"' in html
+    assert '<option value="EC2" title="No evaluation">EC2: No evaluation' in html
+    assert '<optgroup label="Inclusion">' in html
+    assert 'name="criterion" placeholder' not in html
+    decide(client, "doi:10.1000/1", "exclude", criterion="EC2", then="")
+    assert read_corpus(out)["doi:10.1000/1"]["screen_criterion"] == "EC2"
+    plain, _ = app_for(tmp_path / "plain", [record(1)])
+    assert 'name="criterion" placeholder' in page(plain, "doi:10.1000/1")

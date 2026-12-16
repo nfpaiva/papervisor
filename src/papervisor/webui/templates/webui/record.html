@@ -71,13 +71,39 @@
     {% else %}
       <span class="muted">no decision yet</span>
     {% endif %}
+    {% set second = llm.get(stage) %}
+    {% if second and second.shown %}
+      {% set answer = second.answer %}
+      <div class="llm{{ ' disagrees' if second.disagrees }}">
+        <span class="muted">LLM:</span>
+        <span class="badge {{ answer.decision }}">{{ answer.decision }}</span>
+        <span class="muted">{% if answer.criterion %}{{ answer.criterion }} · {% endif %}{{ answer.model or "unknown model" }}{% if answer.effort %}, effort {{ answer.effort }}{% endif %}{% if answer.at %} · {{ answer.at[:16] | replace("T", " ") }}{% endif %}</span>
+        {% if second.disagrees %}<strong class="exclude">disagrees with your decision</strong>{% endif %}
+        {% if answer.reason %}<div class="muted">{{ answer.reason }}</div>{% endif %}
+        {% if answer.title_only %}<div class="muted">The LLM saw the title only: the record has no abstract.</div>{% endif %}
+        {% if criteria and answer.criteria_version and answer.criteria_version != criteria.version %}<div class="muted">Answered against earlier criteria ({{ answer.criteria_version }}; now {{ criteria.version }}).</div>{% endif %}
+      </div>
+    {% elif second %}
+      <div class="llm muted">The LLM has screened this record; its answer shows once you decide.</div>
+    {% endif %}
     {% if stage in stages %}
     <form method="post" action="{{ url_for('decide') }}">
       <input type="hidden" name="csrf_token" value="{{ token }}">
       <input type="hidden" name="id" value="{{ record.record_id }}">
       <input type="hidden" name="stage" value="{{ stage }}">
       <div class="row">
+        {% if criteria %}
+        <select name="criterion" aria-label="Criterion">
+          <option value="">No criterion</option>
+          {% for kind, label in (("exclude", "Exclusion"), ("include", "Inclusion")) if criteria[kind] %}
+          <optgroup label="{{ label }}">
+            {% for code, text in criteria[kind].items() %}<option value="{{ code }}" title="{{ text }}">{{ code }}: {{ text | truncate(60) }}</option>{% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+        {% else %}
         <input type="text" name="criterion" placeholder="Criterion (e.g. EC2)" size="14">
+        {% endif %}
         <input type="text" name="reason" placeholder="Reason (optional)" size="40">
         <label class="muted"><input type="checkbox" name="then" value="next" checked> then next to screen</label>
       </div>
