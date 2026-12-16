@@ -156,17 +156,32 @@ class Retriever:
         Texts extracted before pages were marked get their page breaks this
         way. The PDF stays as it is; if another attempt replaced it after it
         was read here, nothing changes and FulltextError says so.
+
+        The record and its PDF are read together under the corpus lock, so
+        the PDF of an attempt still putting its files in place (and maybe
+        about to put the old ones back) is never read; only the extraction
+        runs outside it.
         """
         record_id = str(record["record_id"])
-        pdf = resolve_inside(self.out_dir, record.get("fulltext_path"))
-        if pdf is None:
-            raise FulltextError(f"{record_id} has no PDF to extract")
+        read: Dict[str, Any] = {}
+
+        def read_pdf(now: Dict[str, Any]) -> None:
+            """Under the lock: the PDF and the fields it goes with."""
+            pdf = resolve_inside(self.out_dir, now.get("fulltext_path"))
+            if pdf is None:
+                raise FulltextError(f"{record_id} has no PDF to extract")
+            read["content"] = pdf.read_bytes()
+            read["fields"] = {
+                name: now.get(name)
+                for name in ("fulltext_path", "fulltext_at", "fulltext_source")
+            }
+
+        self._update(record, read_pdf)  # changes nothing
         try:
-            staged = self._stage(pdf.read_bytes(), record.get("fulltext_source"))
+            staged = self._stage(read["content"], read["fields"]["fulltext_source"])
         except NotAPDF as exc:
             raise FulltextError(str(exc)) from exc
-        read = {name: record.get(name) for name in ("fulltext_path", "fulltext_at")}
-        return self._publish(record, staged, unless_changed_from=read)
+        return self._publish(record, staged, unless_changed_from=read["fields"])
 
     def _stage(self, content: bytes, source: Optional[str]) -> Staged:
         """Write a PDF and its text to private files; NotAPDF if unreadable.
@@ -359,13 +374,16 @@ def with_pdf(
     """
     ids = list(record_ids)
     chosen = select(records, record_ids=ids) if ids else records
-    without = [
+    without = {
         str(record["record_id"])
         for record in chosen
         if not resolve_inside(out_dir, record.get("fulltext_path"))
-    ]
+    }
     if ids and without:
-        raise FulltextError(f"no PDF to extract: {', '.join(without)}")
+        missing = [
+            str(r["record_id"]) for r in chosen if str(r["record_id"]) in without
+        ]
+        raise FulltextError(f"no PDF to extract: {', '.join(missing)}")
     return [r for r in chosen if str(r["record_id"]) not in without]
 
 

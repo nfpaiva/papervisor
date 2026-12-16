@@ -724,7 +724,8 @@ def old_extraction(out: Path, item: Dict[str, Any], pdf: bytes) -> Dict[str, Any
     text = out / saved["fulltext_text_path"]
     text.write_text(text.read_text().replace(PAGE_BREAK, "\n"), encoding="utf-8")
     del saved["fulltext_pages"]
-    lines = "".join(json.dumps(r) + "\n" for r in [saved])
+    records = {**corpus(out), item["record_id"]: saved}.values()
+    lines = "".join(json.dumps(r) + "\n" for r in records)
     (out / "corpus.jsonl").write_text(lines, encoding="utf-8")
     return saved
 
@@ -747,17 +748,40 @@ def test_reextract_marks_the_pages_of_an_old_text(tmp_path: Path) -> None:
     assert not list((out / "fulltext").glob(".staged-*"))
 
 
-def test_reextract_leaves_a_pdf_replaced_meanwhile(tmp_path: Path) -> None:
-    """If another attempt changed the PDF after it was read, nothing changes."""
+def test_reextract_reads_the_pdf_there_now(tmp_path: Path) -> None:
+    """A record read before an upload gets the uploaded PDF's text."""
     _, out = write_review(tmp_path, [record(1)])
+    stale = old_extraction(out, record(1), make_pdf("Old"))
+    get = retriever(out, FakeWeb())
+    get.from_upload(stale, make_pdf("New one", "New two"))
+    outcome = get.reextract(stale)  # stale: read before the upload
+    saved = corpus(out)["doi:10.1000/1"]
+    assert outcome.pages == 2 and saved["fulltext_source"] == "upload"
+    assert "New two" in split_pages((out / saved["fulltext_text_path"]).read_text())[1]
+
+
+def test_reextract_leaves_a_pdf_replaced_meanwhile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If an upload changes the PDF while its text is extracted, nothing changes."""
+    _, out = write_review(tmp_path, [record(1), record(2)])
     old = old_extraction(out, record(1), make_pdf("Old"))
     get = retriever(out, FakeWeb())
-    get.from_upload(old, PDF)  # an upload in the web UI, meanwhile
-    after_upload = corpus(out)["doi:10.1000/1"]
+    stage = Retriever._stage
+
+    def upload_meanwhile(self: Retriever, content: bytes, source: Any) -> Any:
+        staged = stage(self, content, source)
+        monkeypatch.setattr(Retriever, "_stage", stage)
+        get.from_upload(old, PDF)  # in the web UI, after the PDF was read
+        return staged
+
+    monkeypatch.setattr(Retriever, "_stage", upload_meanwhile)
     with pytest.raises(FulltextError, match="changed meanwhile"):
         get.reextract(old)
-    assert corpus(out)["doi:10.1000/1"] == after_upload
+    after_upload = corpus(out)["doi:10.1000/1"]
+    assert after_upload["fulltext_source"] == "upload"
     assert (out / after_upload["fulltext_path"]).read_bytes() == PDF
+    assert "reinforcement" in (out / after_upload["fulltext_text_path"]).read_text()
     assert not list((out / "fulltext").glob(".staged-*"))
     with pytest.raises(FulltextError, match="no PDF"):
         get.reextract(record(2))
