@@ -62,6 +62,15 @@ class LLMResponse:
     usage: Dict[str, Any] = field(default_factory=dict)
     raw: Dict[str, Any] = field(default_factory=dict)
 
+    def to_record(self) -> Dict[str, Any]:
+        """The answer as received, for a run's files (the text is in ``raw``)."""
+        return {
+            "model": self.model,
+            "stop_reason": self.stop_reason,
+            "usage": self.usage,
+            "raw": self.raw,
+        }
+
 
 class LLMClient(Protocol):
     """Sends one request and returns the answer."""
@@ -82,7 +91,9 @@ class ClaudeClient:
         """Stream the request and return the final message."""
         errors = _sdk_errors()
         try:
-            sdk = self._sdk if self._sdk is not None else _default_sdk_client()
+            if self._sdk is None:  # one client, reused (and shared by threads)
+                self._sdk = _default_sdk_client()
+            sdk = self._sdk
             with sdk.beta.messages.stream(**request_params(request)) as stream:
                 message = stream.get_final_message()
         except errors as exc:

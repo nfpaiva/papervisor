@@ -79,6 +79,12 @@ def _summary(protocol: Protocol) -> str:
     questions = len(protocol.research_questions)
     if questions:
         validation += f"; {questions} research questions"
+    criteria = protocol.criteria
+    if criteria:
+        validation += (
+            f"; criteria {len(criteria.include)} include, "
+            f"{len(criteria.exclude)} exclude ({criteria.version})"
+        )
     lines = [
         f"OK: protocol '{protocol.id}' version {protocol.version} "
         f"({protocol.format})",

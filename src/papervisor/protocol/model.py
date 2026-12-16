@@ -1,5 +1,7 @@
 """Data model for a review protocol: the run configuration of a review."""
 
+import hashlib
+import json
 from dataclasses import dataclass, field
 from typing import Mapping, Optional
 
@@ -50,6 +52,38 @@ class Composition:
 
 
 @dataclass(frozen=True)
+class Criteria:
+    """The eligibility criteria records are screened against (#49).
+
+    Each maps a code (``IC1``, ``EC2``...) to one sentence. The person and
+    the LLM screen against the same text, and every LLM answer records
+    :attr:`version`, which changes whenever a code or a sentence does.
+    """
+
+    include: Mapping[str, str] = field(default_factory=dict)
+    exclude: Mapping[str, str] = field(default_factory=dict)
+
+    def __bool__(self) -> bool:
+        """Whether any criterion is given."""
+        return bool(self.include or self.exclude)
+
+    @property
+    def codes(self) -> tuple[str, ...]:
+        """Every code, inclusion criteria first."""
+        return (*self.include, *self.exclude)
+
+    @property
+    def version(self) -> str:
+        """``c-`` and 8 hex digits of the criteria's SHA-256 (order ignored)."""
+        text = json.dumps(
+            {"include": dict(self.include), "exclude": dict(self.exclude)},
+            sort_keys=True,
+            ensure_ascii=False,
+        )
+        return "c-" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+
+
+@dataclass(frozen=True)
 class Protocol:
     """A validated review protocol."""
 
@@ -65,6 +99,7 @@ class Protocol:
     seeds: tuple[Seed, ...] = ()
     validation: tuple[Seed, ...] = ()
     research_questions: Mapping[str, str] = field(default_factory=dict)
+    criteria: Criteria = field(default_factory=Criteria)
     title: Optional[str] = None
     format: str = FORMAT_PROTOCOL
 

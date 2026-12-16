@@ -103,11 +103,11 @@ def run_search_review(
     run["run_id"] = run_id
     try:
         response = client.complete(request)
-        run["response"] = _response_record(response)
+        run["response"] = response.to_record()
         result.review = parse_review(response.text)
     except LLMError as exc:
         if exc.response is not None:
-            run["response"] = _response_record(exc.response)
+            run["response"] = exc.response.to_record()
         result.error = run["error"] = str(exc)
         _write_run(run_dir, run)
         return result
@@ -145,16 +145,6 @@ def _run_record(
             "user": request.user,
             "schema": dict(request.schema),
         },
-    }
-
-
-def _response_record(response: LLMResponse) -> Dict[str, Any]:
-    """The answer as received, with the model that gave it."""
-    return {
-        "model": response.model,
-        "stop_reason": response.stop_reason,
-        "usage": response.usage,
-        "raw": response.raw,
     }
 
 
