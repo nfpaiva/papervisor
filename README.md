@@ -260,7 +260,7 @@ papervisor fulltext --protocol path/to/protocol.yaml --out ~/reviews/my_review -
 papervisor fulltext --protocol path/to/protocol.yaml --out ~/reviews/my_review
 ```
 
-Each PDF goes to `{out}/fulltext/`, named after its `record_id`, with its text next to it (`.txt`). Links are tried cheapest first:
+Each PDF goes to `{out}/fulltext/`, named after its `record_id`, with its text next to it (`.txt`). The text has a form feed (`\f`, as `pdftotext` writes) between two pages, so a passage can be traced to its page. Links are tried cheapest first:
 1. the record's open-access link (for HAL, its `/document` too);
 2. arXiv;
 3. by DOI: OpenAlex, Semantic Scholar, and Unpaywall (only if `PAPERVISOR_CONTACT_EMAIL` is set, since Unpaywall asks for a real address);
@@ -273,10 +273,11 @@ A download counts only if it really is a PDF (under 100 MB, arriving within 2 mi
 | `--select all` | Every record, not only those sought |
 | `--record ID` | Only this record (repeatable), even if it has a PDF already |
 | `--retry` | Also records whose PDF was not found last time |
+| `--reextract` | Download nothing: extract the text of every PDF already there again (or of the `--record` ones). Texts extracted before pages were marked have no `fulltext_pages`; this marks their pages. If a PDF is replaced meanwhile, that record is left as it is. |
 
 The record's fields say what happened:
 - **`fulltext_status`:** `extracted` (PDF and text), `retrieved` (a PDF without text, such as a scan), `not_found` (no link anywhere) or `not_retrieved` (links, but none gave a PDF). PRISMA counts the last two as "reports not retrieved".
-- **Other fields:** `fulltext_path` and `fulltext_text_path` (relative to `--out`), `fulltext_source` (the link, or `upload`), `fulltext_error` and `fulltext_at`.
+- **Other fields:** `fulltext_path` and `fulltext_text_path` (relative to `--out`), `fulltext_pages` (the PDF's page count), `fulltext_source` (the link, or `upload`), `fulltext_error` and `fulltext_at`.
 
 A record that already has a PDF keeps it if a new attempt finds none. When nothing is found, give a link or upload the file in the browser.
 
