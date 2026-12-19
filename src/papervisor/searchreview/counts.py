@@ -11,6 +11,7 @@ import os
 from dataclasses import dataclass, field, replace
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
+from ..progress import COUNT, ProgressFn, emit
 from ..protocol.loader import _term_problem
 from ..protocol.model import OPENALEX, Protocol, term_key
 from ..protocol.queries import SourceQuery, build_source_queries
@@ -80,9 +81,14 @@ def count_terms(
     suggestions: List[Suggestion],
     count: CountFn,
     env: Optional[Mapping[str, str]] = None,
+    progress: Optional[ProgressFn] = None,
 ) -> Dict[str, SuggestionCounts]:
-    """Counts for every suggestion that adds terms, keyed by suggestion id."""
+    """Counts for every suggestion that adds terms, keyed by suggestion id.
+
+    ``progress`` is told of each count request and its answer.
+    """
     counter = _Counter(protocol, count, env_secrets(dict(env or os.environ)))
+    counter.progress = progress
     return {
         s.id: counter.suggestion(s)
         for s in suggestions
@@ -101,6 +107,8 @@ class _Counter:
         self.count = count
         self.secrets = secrets
         self.bases: Dict[str, Tuple[Optional[int], str]] = {}
+        self.progress: Optional[ProgressFn] = None
+        self.requests = 0
 
     def suggestion(self, suggestion: Suggestion) -> SuggestionCounts:
         """Count each new term of ``suggestion`` on each query using its block."""
@@ -134,7 +142,7 @@ class _Counter:
         blocks = dict(self.protocol.blocks)
         blocks[block] = (*blocks[block], term)
         with_term, term_error = self._count(
-            replace(self.protocol, blocks=blocks), query_id
+            replace(self.protocol, blocks=blocks), query_id, term
         )
         for problem in dict.fromkeys(e for e in (error, term_error) if e):
             result.notes.append(f"{query_id} / {term!r}: count failed: {problem}")
@@ -146,12 +154,39 @@ class _Counter:
             self.bases[query_id] = self._count(self.protocol, query_id)
         return self.bases[query_id]
 
-    def _count(self, protocol: Protocol, query_id: str) -> Tuple[Optional[int], str]:
-        """The OpenAlex count of one query, or None and why it failed."""
+    def _count(
+        self, protocol: Protocol, query_id: str, term: Optional[str] = None
+    ) -> Tuple[Optional[int], str]:
+        """The OpenAlex count of one query, or None and why it failed.
+
+        ``term`` is the term added to the query, for the progress line.
+        """
         # Only this query: another (a raw one) may have no OpenAlex string.
         alone = replace(protocol, queries={query_id: protocol.queries[query_id]})
         (query,) = build_source_queries(alone)
+        result: Optional[int] = None
+        error = ""
         try:
-            return self.count(query), ""
+            result = self.count(query)
         except (SearchError, ValueError, OSError) as exc:
-            return None, redact(f"{type(exc).__name__}: {exc}", self.secrets)
+            error = redact(f"{type(exc).__name__}: {exc}", self.secrets)
+        self._tell(query_id, term, result, error)
+        return result, error
+
+    def _tell(
+        self, query_id: str, term: Optional[str], result: Optional[int], error: str
+    ) -> None:
+        """Report one count request and its answer."""
+        self.requests += 1
+        what = f"{query_id} with {term!r}" if term else f"{query_id} as it is"
+        answer = f"failed: {error}" if result is None else f"{result} results"
+        emit(
+            self.progress,
+            COUNT,
+            f"  count {self.requests}: {what} ... {answer}",
+            number=self.requests,
+            query_id=query_id,
+            term=term,
+            results=result,
+            error=error or None,
+        )

@@ -14,8 +14,9 @@ import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterator, List
+from typing import Any, Dict, Iterator, List, Optional
 
+from ..progress import RUN_READ, ProgressFn, emit
 from ..runkinds import WITHOUT_RECORDS
 from ..search.arxiv import arxiv_doi
 
@@ -40,11 +41,14 @@ class RunRecords:
     skipped: List[str] = field(default_factory=list)
 
 
-def load_runs(out_dir: Path, protocol_id: str) -> RunRecords:
+def load_runs(
+    out_dir: Path, protocol_id: str, progress: Optional[ProgressFn] = None
+) -> RunRecords:
     """Read ``runs/*/**/records.jsonl``, oldest run first.
 
     A run without run.json (interrupted) is skipped and listed; a run made
     from another protocol is an error, since its records do not belong here.
+    ``progress`` is told of each run read.
     """
     result = RunRecords()
     foreign = []
@@ -63,10 +67,19 @@ def load_runs(out_dir: Path, protocol_id: str) -> RunRecords:
             foreign.append(f"{run_dir.name} (protocol {run_protocol!r})")
             continue
         result.runs.append(run_dir.name)
+        before = len(result.records)
         for path in sorted(run_dir.glob("*/*/records.jsonl")):
             result.records.extend(
                 {**upgrade_record(r), RUN_FIELD: run_dir.name} for r in read_jsonl(path)
             )
+        read = len(result.records) - before
+        emit(
+            progress,
+            RUN_READ,
+            f"Read run {run_dir.name}: {read} records",
+            run=run_dir.name,
+            records=read,
+        )
     if foreign:
         raise DedupeError(
             f"runs from another protocol than {protocol_id!r} in {out_dir}: "

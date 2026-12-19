@@ -96,6 +96,7 @@ Each suggestion comes with a reason and, where possible, the exact YAML change. 
 - **`review-summary`** counts the suggestions accepted, partly accepted, rejected and pending, lists the changes made by hand, and says whether the decisions were applied.
 - **What is kept:** a `runs/{timestamp}/` folder (`kind: search_review`) with the model, the effort, the prompt version, the exact text sent and the raw answer. A rerun can give other suggestions, so this answer is the record.
 - **`--count`:** for each suggestion that adds terms to a block, OpenAlex is asked for counts only: how many more results each term brings to each query that uses the block, with the protocol's filters applied.
+- **Progress:** a line on stderr when the request is sent and when the answer arrives (a review can take a few minutes), and one per count request with `--count`. `--quiet` turns them off.
 - **Model and access:** Anthropic's Claude, `claude-opus-5-5` by default (`--model`, `--effort`). Install the `llm` extra and sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`. Each review is a paid API call; `--dry-run` shows exactly what it would send first. If Claude declines a request, the API retries it on a fallback model.
 
 #### Running the searches
@@ -106,6 +107,19 @@ papervisor search --protocol path/to/protocol.yaml --out ~/reviews/my_review
 ```
 
 Each run goes to a new `runs/{timestamp}/` folder under `--out`: the raw responses of every page (`{source}/{query}/page_NNN.json` or `.xml`), the mapped `records.jsonl` per query, and `run.json` with the protocol, the exact queries and parameters sent, counts and any errors. A failing source is recorded and the run carries on; the command then exits with status 1. A response that arrived but could not be read (malformed JSON or XML, arXiv's error entry) is kept as `page_NNN.failed.json` or `.xml`, with API keys and contact details replaced by `***`, and its request is listed in `run.json`. Keep `--out` outside the repository.
+
+While it runs, the search prints its progress to stderr: a line when each query starts on a source and one when it ends, and a line for every request retried after HTTP 429, a server error or a timeout, with the wait.
+
+```text
+Run 20261219T101500Z: 21 searches, written to ~/reviews/my_review/runs/20261219T101500Z
+[1/21] openalex q1 ...
+[1/21] openalex q1 ... 298 records (2 pages)
+[2/21] semantic_scholar q1 ...
+  semantic_scholar: HTTP 429, retrying in 5 s
+[2/21] semantic_scholar q1 ... 112 records (1 page)
+```
+
+The summary stays on stdout, so a script that reads it is unaffected; `--quiet` turns the progress lines off. A search stopped with Ctrl-C says which run folder it left: that folder has no `run.json`, and `dedupe` skips it.
 
 | Source | Access | Notes |
 |---|---|---|
@@ -137,6 +151,8 @@ Each merged record takes its fields from the most complete source and fills the 
 
 Rerun `dedupe` after every new search. Records already in the corpus are never dropped, and keep their `record_id` (an id that changed, say once a DOI turned up, is kept in `aliases`), their screening fields and any field another tool added. Running it twice on the same runs gives the same file.
 
+`dedupe` prints a line to stderr for each run it reads and one when the merge starts (`--quiet` turns them off).
+
 `dedupe_report.md` lists the merges between records with different ids (for spot checks), the preprint links and the possible duplicates. `dedupe_report.json` has the same data, with the counts, for tools.
 
 #### Checking the search against known papers
@@ -158,7 +174,7 @@ For a paper no search found, the report says what it can about why:
 - **Indexing:** OpenAlex does not have the paper (by DOI or title). With `--lookup`, Semantic Scholar is asked too.
 - Otherwise the cause is unknown.
 
-The title, abstract and language come from the corpus (if snowballing added the paper) and from one OpenAlex lookup per missed paper. `--offline` skips the lookup.
+The title, abstract and language come from the corpus (if snowballing added the paper) and from one OpenAlex lookup per missed paper. `--offline` skips the lookup. Each lookup prints a line to stderr with the source's answer (`--quiet` turns them off).
 
 #### Screening decisions and PRISMA counts
 
