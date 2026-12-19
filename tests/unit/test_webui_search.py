@@ -102,7 +102,10 @@ def test_a_run_from_the_page_searches_merges_and_checks_the_seeds(
     assert saved["state"] == "done" and saved["run_id"] == job.run_id
     html = review.page()
     assert "Last run from this page" in html and "found 1 of 2 known papers" in html
-    assert '<a href="/records?found_query=q2&amp;found_source=openalex">3</a>' in html
+    assert (
+        f'<a href="/records?found_query=q2&amp;found_source=openalex&amp;'
+        f'found_run={job.run_id}" title="The records of run {job.run_id}">3</a>'
+    ) in html
     assert '<a href="/records?found_query=q1&amp;only=1">1</a>' in html
     assert "Found by at least one search: 1 of 2" in html
     assert "Not found: A paper no search finds at all" in html
@@ -188,6 +191,55 @@ def test_a_stopped_job_leaves_a_run_that_is_not_merged(tmp_path: Path) -> None:
     review.post("/search/run", source=["openalex", "arxiv"])
     assert review.jobs.job is not None and review.jobs.job.state == "done"
     assert f"Runs skipped: {run_dir.name} (no run.json: interrupted)" in review.page()
+
+
+class StoppedWhileFailing(FakeSource):
+    """The last source to be searched: it fails, and Stop is pressed meanwhile."""
+
+    def __init__(self, review: Review) -> None:
+        super().__init__("arxiv", TITLES, error="HTTP 503")
+        self.review = review
+
+    def search(self, query: SourceQuery, context: SearchContext) -> Iterator[Page]:
+        if query.query_id == "q2":  # the last search of the run
+            assert self.review.jobs.stop()
+        return super().search(query, context)
+
+
+def test_a_stop_during_a_last_request_that_fails_still_stops(tmp_path: Path) -> None:
+    """A failed request ends its query without a page: the stop still holds."""
+    review = Review(tmp_path)
+    review.sources["arxiv"] = StoppedWhileFailing(review)
+    review.post("/search/run", source=["openalex", "arxiv"])
+    job = review.jobs.job
+    assert job is not None and job.state == "stopped"
+    assert not (Path(job.run_dir) / "run.json").exists()
+    assert not (review.out / "corpus.jsonl").exists()
+
+
+class StopDuringLookup(NoLookup):
+    """A seed lookup during which the person tries to stop the job."""
+
+    def __init__(self, review: Review) -> None:
+        self.review, self.refused = review, False
+
+    def openalex(self, seed: Seed) -> LookedUp:
+        job = self.review.jobs.job
+        assert job is not None and job.running and not job.can_stop
+        self.refused = not self.review.jobs.stop()
+        return super().openalex(seed)
+
+
+def test_a_job_cannot_be_stopped_once_its_run_is_written(tmp_path: Path) -> None:
+    """After the searches, the merge and the seed check finish: no half state."""
+    review = Review(tmp_path, seeds=SEEDS)
+    lookup = StopDuringLookup(review)
+    review.jobs.lookup_for = lambda env: lookup
+    review.post("/search/run", source=["openalex", "arxiv"])
+    job = review.jobs.job
+    assert lookup.refused and job is not None and job.state == "done"
+    assert [s.state for s in job.steps] == ["done", "done", "done"]
+    assert (Path(job.run_dir) / "run.json").is_file()
 
 
 class WaitingSource(FakeSource):
@@ -295,6 +347,15 @@ def test_records_filter_by_query_and_source(tmp_path: Path) -> None:
     assert review.titles(found_query="q2", found_source="arxiv") == []
     assert review.titles(found_query="q2", q="number 3") == ["3"]
     assert review.titles(only="1") == ["1", "2", "3", "4"]  # 'only' needs a query
+    # A cell's count is its run's: an earlier run's records are not mixed in.
+    search(review.path, review.out, {**TITLES, ("openalex", "q1"): [paper(1)]})
+    first, second = sorted(p.name for p in (review.out / "runs").iterdir())
+    cell = {"found_query": "q1", "found_source": "openalex"}
+    assert review.titles(**cell) == ["1", "2"]
+    assert review.titles(**cell, found_run=second) == ["1"]
+    assert review.titles(**cell, found_run=first) == ["1", "2"]
+    html = review.page("/records", **cell, found_run=second)
+    assert f"in run {second}" in html and f'name="found_run" value="{second}"' in html
     html = review.page("/records", found_query="q1", only="1", show="to_screen")
     assert "1 record found only by q1" in html
     assert 'href="/records?show=include&amp;found_query=q1&amp;only=1"' in html

@@ -23,7 +23,7 @@
         {% set cell = row.cells[source] %}
         <td class="num">
           {% if cell.records is none %}<span class="muted">{{ "–" if not cell.failed }}</span>
-          {% else %}<a href="{{ url_for('records', found_query=row.query_id, found_source=source) }}">{{ cell.records }}</a>{% if cell.changed %} <span class="muted">was {{ cell.previous }}</span>{% endif %}{% endif %}
+          {% else %}<a href="{{ url_for('records', found_query=row.query_id, found_source=source, found_run=cell.run_id) }}" title="The records of run {{ cell.run_id }}">{{ cell.records }}</a>{% if cell.changed %} <span class="muted">was {{ cell.previous }}</span>{% endif %}{% endif %}
           {% if cell.edited %}<span class="badge borderline" title="The query or its filters changed since run {{ cell.run_id }}">edited</span>{% endif %}
           {% if cell.capped %}<span class="badge borderline" title="The query returned as many records as its result cap allows; there may be more">cap</span>{% endif %}
           {% if cell.failed %}<span class="badge exclude" title="{{ cell.error }}">{{ "no import" if cell.status == "missing_import" else "failed" }}</span>{% endif %}
@@ -57,11 +57,11 @@
     {% for name, is_set in keys.items() %}<code>{{ name }}</code> {% if is_set %}<span class="include">set</span>{% else %}<span class="borderline">not set</span>{% endif %}{{ " · " if not loop.last }}{% endfor %}.
     They are read from the environment only and never shown.</p>
 </form>
-{% if job and job.running %}
+{% if job and job.can_stop %}
 <form method="post" action="{{ url_for('search_stop') }}" class="card">
   <input type="hidden" name="csrf_token" value="{{ token }}">
   <button type="submit" class="exclude">Stop</button>
-  <span class="muted">Ends the job after the request in flight. The run is left incomplete and is not merged.</span>
+  <span class="muted">Ends the job after the request in flight. The run is left incomplete and is not merged. Once the searches are done, the merge and the seed check finish.</span>
 </form>
 {% endif %}
 

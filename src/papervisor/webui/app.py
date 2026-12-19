@@ -17,8 +17,9 @@ record page only once the person has decided at that stage, so it cannot
 sway the decision; ``show_llm`` shows it at once.
 - ``/fulltext/...``: getting and serving full texts (see
   :mod:`.fulltext_routes`).
-- ``/records?found_query=&found_source=&only=1``: the records a query or a
-  source found, or those only that query found; combines with the above;
+- ``/records?found_query=&found_source=&found_run=&only=1``: the records a
+  query, a source or a run found, or those only that query found; combines
+  with the above;
 - ``/search``: what each query returned, and running the searches, the
   merge and the seed check as a background job (see :mod:`.search_routes`).
 - ``/reviews``, ``/review``: the search reviews, to decide their suggestions
@@ -173,6 +174,7 @@ def create_app(
             query=request.args.get("found_query", "").strip(),
             source=request.args.get("found_source", "").strip(),
             only=request.args.get("only") == "1",
+            run=request.args.get("found_run", "").strip(),
         )
         listed = store.listed(show, query, found)
         pages = max(1, math.ceil(len(listed) / PAGE_SIZE))
@@ -274,6 +276,7 @@ def _records_link(show: str, query: str, found: Found) -> Any:
         "q": query,
         "found_query": found.query,
         "found_source": found.source,
+        "found_run": found.run,
         "only": "1" if found.only and found.query else "",
     }
 

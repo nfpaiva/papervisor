@@ -75,6 +75,12 @@ def register_search_routes(app: Flask, store: ReviewStore, jobs: JobRunner) -> N
         require_token()
         if jobs.stop():
             flash("Stopping after the request in flight.", "info")
+        elif jobs.job is not None and jobs.job.running:
+            flash(
+                "The searches are done and their run is written: the merge and "
+                "the seed check are finishing.",
+                "info",
+            )
         else:
             flash("No search is running.", "info")
         return redirect(url_for("search"))

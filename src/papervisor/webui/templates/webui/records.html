@@ -11,6 +11,7 @@
   <form method="get" action="{{ url_for('records') }}" class="row">
     <input type="hidden" name="show" value="{{ show }}">
     {% if found.only and found.query %}<input type="hidden" name="only" value="1">{% endif %}
+    {% if found.run %}<input type="hidden" name="found_run" value="{{ found.run }}">{% endif %}
     <select name="found_query" title="Found by query">
       <option value="">Any query</option>
       {% for query_id in protocol.queries %}<option value="{{ query_id }}" {{ "selected" if query_id == found.query }}>{{ query_id }}</option>{% endfor %}
@@ -25,7 +26,7 @@
     <button type="submit">Search</button>
   </form>
 </div>
-<p class="muted">{{ matching }} record{{ "" if matching == 1 else "s" }}{% if found %} found {% if found.only and found.query %}only {% endif %}by {{ found.query or "any query" }}{% if found.source %} on {{ found.source }}{% endif %} · <a href="{{ link(found_query='', found_source='') }}">any query and source</a>{% if found.query %} · {% if found.only %}<a href="{{ link(only='') }}">also found by other queries</a>{% else %}<a href="{{ link(only='1') }}">found only by {{ found.query }}</a>{% endif %}{% endif %}{% endif %}{% if pages > 1 %} · page {{ page }} of {{ pages }}{% endif %}</p>
+<p class="muted">{{ matching }} record{{ "" if matching == 1 else "s" }}{% if found %} found {% if found.only and found.query %}only {% endif %}by {{ found.query or "any query" }}{% if found.source %} on {{ found.source }}{% endif %}{% if found.run %} in run {{ found.run }} · <a href="{{ link(found_run='') }}">in any run</a>{% endif %} · <a href="{{ link(found_query='', found_source='', found_run='') }}">any query and source</a>{% if found.query %} · {% if found.only %}<a href="{{ link(only='') }}">also found by other queries</a>{% else %}<a href="{{ link(only='1') }}">found only by {{ found.query }}</a>{% endif %}{% endif %}{% endif %}{% if pages > 1 %} · page {{ page }} of {{ pages }}{% endif %}</p>
 
 <table>
   <thead><tr><th>Title</th><th>Year</th><th>Authors</th><th>Decision</th>{% if show == "disagree" %}<th>LLM</th>{% endif %}</tr></thead>

@@ -9,7 +9,8 @@ run folder when the job ends.
 
 Stopping ends the job after the request in flight: the run folder is then
 left without run.json and ``dedupe`` skips it, as after Ctrl-C on the
-command line.
+command line. A job can be stopped while it searches; once the run is
+written, the merge and the seed check finish.
 """
 
 import json
@@ -55,8 +56,9 @@ STEP_LABELS = {
     SEEDS: "Seed check",
 }
 JOB_JSON = "job.json"
-# Events after which a stop takes effect: each follows a request.
-_STOP_AFTER = frozenset({RUN_STARTED, QUERY_STARTED, QUERY_PAGE, RETRY, LOOKUP})
+# Events of the search after which a stop takes effect: each follows a
+# request, also one that failed (it ends its query without a page).
+_STOP_AFTER = frozenset({RUN_STARTED, QUERY_STARTED, QUERY_PAGE, QUERY_FINISHED, RETRY})
 MAX_NOTES = 20
 
 
@@ -114,6 +116,11 @@ class Job:
     def running(self) -> bool:
         """Whether the job is still going."""
         return self.state == RUNNING
+
+    @property
+    def can_stop(self) -> bool:
+        """Whether the job is still searching: only then can it be stopped."""
+        return self.running and self.step(SEARCH).state in (WAITING, RUNNING)
 
     def step(self, name: str) -> Step:
         """The step called ``name``."""
@@ -199,9 +206,13 @@ class JobRunner:
         return job
 
     def stop(self) -> bool:
-        """Ask the running job to stop; False if none is running."""
+        """Ask the job to stop searching; False if none is searching.
+
+        Once the searches are done the run is complete: the merge and the
+        seed check finish, so that what the page says matches the corpus.
+        """
         with self._lock:
-            if self.job is None or not self.job.running:
+            if self.job is None or not self.job.can_stop:
                 return False
             self.job.stopping = True
             return True
@@ -246,6 +257,8 @@ class JobRunner:
             sources=job.sources,
             progress=lambda event: self._on_event(job, event),
         )
+        with self._lock:  # a stop that came with the last event is too late
+            job.stopping = False
         failed = len(result.failed)
         found = sum(o.records for o in result.outcomes)
         text = f"{found} records from {len(result.outcomes)} searches"

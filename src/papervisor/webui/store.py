@@ -56,8 +56,9 @@ class Decision:
 
 @dataclass(frozen=True)
 class Found:
-    """A filter on who found a record: a query, a source, or both at once.
+    """A filter on who found a record: a query, a source, a run, or all at once.
 
+    One search (a query on a source in a run) must match everything given.
     With ``only``, the record must have been found by ``query`` and by no
     other query: what that query alone adds.
     """
@@ -65,10 +66,11 @@ class Found:
     query: str = ""
     source: str = ""
     only: bool = False
+    run: str = ""
 
     def __bool__(self) -> bool:
         """Whether the filter asks for anything."""
-        return bool(self.query or self.source)
+        return bool(self.query or self.source or self.run)
 
     def by(self, record: Dict[str, Any]) -> bool:
         """Whether a search matching the filter found ``record``."""
@@ -80,6 +82,7 @@ class Found:
             isinstance(entry, dict)
             and self.query in ("", entry.get("query_id"))
             and self.source in ("", entry.get("source"))
+            and self.run in ("", entry.get("run"))
             for entry in record.get("found_by") or []
         )
 
