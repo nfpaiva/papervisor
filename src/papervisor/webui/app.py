@@ -17,6 +17,10 @@ record page only once the person has decided at that stage, so it cannot
 sway the decision; ``show_llm`` shows it at once.
 - ``/fulltext/...``: getting and serving full texts (see
   :mod:`.fulltext_routes`).
+- ``/records?found_query=&found_source=&only=1``: the records a query or a
+  source found, or those only that query found; combines with the above;
+- ``/search``: what each query returned, and running the searches, the
+  merge and the seed check as a background job (see :mod:`.search_routes`).
 - ``/reviews``, ``/review``: the search reviews, to decide their suggestions
   and apply them to the protocol (see :mod:`.review_routes`).
 
@@ -55,10 +59,13 @@ from ..fulltext.files import resolve_inside
 from ..fulltext.runner import Retriever
 from .forms import form_token, require_token
 from .fulltext_routes import register_fulltext_routes
+from .jobs import JobRunner
 from .review_routes import register_review_routes
+from .search_routes import register_search_routes
 from .store import (
     FILTERS,
     Decision,
+    Found,
     DecisionsError,
     ReviewStore,
     current_decision,
@@ -89,13 +96,16 @@ def create_app(
     allowed_hosts: Iterable[str] = (),
     retriever: Optional[Retriever] = None,
     show_llm: bool = False,
+    jobs: Optional[JobRunner] = None,
 ) -> Flask:
     """Build the Flask app serving ``store``'s review.
 
     Only requests for this computer's names, or for ``allowed_hosts``, are
     served. ``retriever`` gets full texts (by default with the environment's
     API keys and contact address, as ``papervisor fulltext``). ``show_llm``
-    shows the LLM's answers before the person decides (not blind).
+    shows the LLM's answers before the person decides (not blind). ``jobs``
+    runs the searches started from the search page (by default as
+    ``papervisor search`` does).
     """
     hosts = LOCAL_HOSTS | {_hostname(h) for h in allowed_hosts} - ANY_ADDRESS
     app = Flask(__name__)
@@ -111,6 +121,7 @@ def create_app(
     )
 
     register_review_routes(app, store)
+    register_search_routes(app, store, jobs or JobRunner(store))
 
     @app.before_request
     def known_host() -> None:
@@ -158,7 +169,12 @@ def create_app(
         if show not in FILTERS:
             show = "all"
         query = request.args.get("q", "").strip()
-        listed = store.listed(show, query)
+        found = Found(
+            query=request.args.get("found_query", "").strip(),
+            source=request.args.get("found_source", "").strip(),
+            only=request.args.get("only") == "1",
+        )
+        listed = store.listed(show, query, found)
         pages = max(1, math.ceil(len(listed) / PAGE_SIZE))
         page = min(max(_int(request.args.get("page"), 1), 1), pages)
         start = (page - 1) * PAGE_SIZE
@@ -168,6 +184,8 @@ def create_app(
             matching=len(listed),
             show=show,
             query=query,
+            found=found,
+            link=_records_link(show, query, found),
             page=page,
             pages=pages,
             llm_screened=show == "disagree" or store.llm_screened(),
@@ -243,6 +261,30 @@ def create_app(
         )
 
     return app
+
+
+def _records_link(show: str, query: str, found: Found) -> Any:
+    """Build links to the records list that keep the filters in force.
+
+    The function returned takes the filters to change: ``link(show="x")``,
+    ``link(found_query="")``, ``link(page=2)``.
+    """
+    current: Dict[str, Any] = {
+        "show": show,
+        "q": query,
+        "found_query": found.query,
+        "found_source": found.source,
+        "only": "1" if found.only and found.query else "",
+    }
+
+    def link(**changes: Any) -> str:
+        """The list's address with ``changes`` made to the filters."""
+        values = {**current, **changes}
+        if not values["found_query"]:
+            values["only"] = ""
+        return url_for("records", **{k: v for k, v in values.items() if v})
+
+    return link
 
 
 def _llm_answers(record: Dict[str, Any], show_llm: bool) -> Dict[str, Any]:

@@ -5,16 +5,27 @@
 <div class="row">
   <div class="filters">
     {% for show_option, label in filter_labels.items() if show_option != "disagree" or llm_screened %}
-      <a href="{{ url_for('records', show=show_option, q=query or None) }}" class="{{ 'here' if show_option == show }}">{{ label }}</a>
+      <a href="{{ link(show=show_option) }}" class="{{ 'here' if show_option == show }}">{{ label }}</a>
     {% endfor %}
   </div>
   <form method="get" action="{{ url_for('records') }}" class="row">
     <input type="hidden" name="show" value="{{ show }}">
+    {% if found.only and found.query %}<input type="hidden" name="only" value="1">{% endif %}
+    <select name="found_query" title="Found by query">
+      <option value="">Any query</option>
+      {% for query_id in protocol.queries %}<option value="{{ query_id }}" {{ "selected" if query_id == found.query }}>{{ query_id }}</option>{% endfor %}
+      {% if found.query and found.query not in protocol.queries %}<option value="{{ found.query }}" selected>{{ found.query }}</option>{% endif %}
+    </select>
+    <select name="found_source" title="Found on source">
+      <option value="">Any source</option>
+      {% for source in protocol.sources %}<option value="{{ source }}" {{ "selected" if source == found.source }}>{{ source }}</option>{% endfor %}
+      {% if found.source and found.source not in protocol.sources %}<option value="{{ found.source }}" selected>{{ found.source }}</option>{% endif %}
+    </select>
     <input type="search" name="q" value="{{ query }}" placeholder="Title, author, venue or id" size="32">
     <button type="submit">Search</button>
   </form>
 </div>
-<p class="muted">{{ matching }} record{{ "" if matching == 1 else "s" }}{% if pages > 1 %} · page {{ page }} of {{ pages }}{% endif %}</p>
+<p class="muted">{{ matching }} record{{ "" if matching == 1 else "s" }}{% if found %} found {% if found.only and found.query %}only {% endif %}by {{ found.query or "any query" }}{% if found.source %} on {{ found.source }}{% endif %} · <a href="{{ link(found_query='', found_source='') }}">any query and source</a>{% if found.query %} · {% if found.only %}<a href="{{ link(only='') }}">also found by other queries</a>{% else %}<a href="{{ link(only='1') }}">found only by {{ found.query }}</a>{% endif %}{% endif %}{% endif %}{% if pages > 1 %} · page {{ page }} of {{ pages }}{% endif %}</p>
 
 <table>
   <thead><tr><th>Title</th><th>Year</th><th>Authors</th><th>Decision</th>{% if show == "disagree" %}<th>LLM</th>{% endif %}</tr></thead>
@@ -43,8 +54,8 @@
 
 {% if pages > 1 %}
 <p class="row">
-  {% if page > 1 %}<a href="{{ url_for('records', show=show, q=query or None, page=page - 1) }}">← Previous</a>{% endif %}
-  {% if page < pages %}<a href="{{ url_for('records', show=show, q=query or None, page=page + 1) }}">Next →</a>{% endif %}
+  {% if page > 1 %}<a href="{{ link(page=page - 1) }}">← Previous</a>{% endif %}
+  {% if page < pages %}<a href="{{ link(page=page + 1) }}">Next →</a>{% endif %}
 </p>
 {% endif %}
 {% endblock %}

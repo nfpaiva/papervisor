@@ -130,6 +130,22 @@ The summary stays on stdout, so a script that reads it is unaffected; `--quiet` 
 
 API keys are read from the environment only and are never written to `run.json`. `PAPERVISOR_CONTACT_EMAIL`, if set, is sent to OpenAlex as `mailto` and is not recorded either. See [.env.example](.env.example).
 
+To see what each query returned, per source and after merging:
+
+```bash
+papervisor search-status --protocol path/to/protocol.yaml --out ~/reviews/my_review
+```
+
+```text
+query  openalex      arxiv  in corpus  only this  included/screened
+q1     298           12     305        41         12/180 (7%)
+q2     13 (was 280)  3 *    16         4          0/0
+```
+
+- **Per source:** the records of the latest run that ended well. `(was N)` is the count of the run before it, `*` a query edited since its last run, `cap` one that returned as many records as its cap allows, and `FAILED` one whose latest run failed.
+- **In corpus** and **only this:** after `dedupe`, the records the query found and those no other query found, which is what the query adds.
+- **Included/screened:** of the query's records with a screening decision, those whose current decision is include.
+
 #### Building the corpus
 
 ```bash
@@ -314,12 +330,26 @@ papervisor web --protocol path/to/protocol.yaml --out ~/reviews/my_review --revi
 One server shows one review, read from `corpus.jsonl` in `--out`; nothing about the review is kept anywhere else. To open another review, stop the server and start it with that review's `--protocol` and `--out`.
 
 - **Overview:** counts by current decision, and the PRISMA flow.
+- **Search:** what each query returned, and running the searches (see [the search page](#the-search-page)).
 - **Records:** every record, filtered by decision (to screen, included, excluded, borderline, and, once `papervisor screen` has run, where you and the LLM disagree) and searched by title, author, venue or id.
 - **A record:** its metadata, abstract and links, its decision at each stage, and its history. Records are addressed by `record_id`; an old id from `aliases` leads to the current record.
 - **Full text:** its status, links to open the PDF and its text, and three ways to get it: find and download (as `papervisor fulltext`), download from a link you give, or upload a file.
 - **Deciding:** include, exclude or borderline, with an optional criterion (chosen from the protocol's `criteria` when it has them) and reason, at title/abstract, or at full text once the record has its full text (`fulltext_path`). By default the next record to screen opens after each decision.
 
 A decision made here goes through the same path as `import-decisions`: it is checked, kept in `screening_history` (source `web`), marked `human_override` with `--reviewer` as `screened_by`, and `prisma.json` is recomputed. Commands run while the server is up show at once. Commands that write the corpus and the web UI take turns through a lock file (`.corpus.lock`), so neither loses the other's changes. The server listens on this computer only, unless `--host` says otherwise. It also answers only requests addressed to this computer (`localhost`, `127.0.0.1`), to `--host`, or to names given with `--allow-host`, so a web page cannot reach it under another name (DNS rebinding).
+
+##### The search page
+
+"Search" shows the table of `papervisor search-status`, with every count a link to those records, and runs the searches.
+
+- **Run:** tick the sources and press the button. One job runs the searches, then the merge (`dedupe`), then the seed check (`protocol check-seeds`), through the same code as the commands. If no search ends well, nothing is merged.
+- **While it runs:** a line per query and source (waiting, running with the page and records so far, done with its count, or failed with the error), and the retries. The page refreshes by itself, and a reload still shows the running job. One job runs at a time per review; a second start is refused.
+- **Stop** ends the job after the request in flight. The run is left without `run.json` and is not merged, as after Ctrl-C on the command line.
+- **Keys:** the page says which of `OPENALEX_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY` and `PAPERVISOR_CONTACT_EMAIL` the server's environment has, never their values. Set them before starting `papervisor web`.
+- **Seed check:** the latest report as a table, with the reasons for each paper not found.
+- **Records by query and source:** the records list has a filter for the query and the source that found a record, and "found only by" a query. They combine with the decision filter and the text search, so "to screen, found only by q3" is one link from the table.
+
+The job's state is kept in memory, and its outcome in `job.json` in the run folder. Stopping the server stops a running job.
 
 ##### The search review page
 
