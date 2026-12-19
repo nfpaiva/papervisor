@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from ..progress import add_quiet_argument, stderr_progress
 from ..protocol.loader import load_protocol
 from .lookup import ApiLookup, SeedLookup
 from .report import to_markdown, write_report
@@ -28,6 +29,7 @@ def register_check_seeds_parser(commands: Any, protocol_help: str) -> None:
         action="store_true",
         help="Exit with status 1 when a paper was found by no search",
     )
+    add_quiet_argument(parser)
     network = parser.add_mutually_exclusive_group()
     network.add_argument(
         "--lookup",
@@ -53,6 +55,7 @@ def run_check_seeds_command(args: argparse.Namespace) -> int:
             out_dir,
             lookup=lookup,
             semantic_scholar=args.lookup,
+            progress=stderr_progress(args.quiet),
         )
         written = write_report(check, out_dir, datetime.now(timezone.utc))
     except ValueError as exc:

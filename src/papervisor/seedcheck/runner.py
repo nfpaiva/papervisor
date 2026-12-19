@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..dedupe.corpus import CORPUS_JSONL, read_jsonl
+from ..progress import LOOKUP, STEP, ProgressFn, emit
 from ..protocol.model import OPENALEX, SEMANTIC_SCHOLAR, Protocol, Seed
 from ..snowball.identity import Known
 from .explain import Metadata, Reason, explain
@@ -95,22 +96,26 @@ def run_seed_check(
     out_dir: Path,
     lookup: Optional[SeedLookup] = None,
     semantic_scholar: bool = False,
+    progress: Optional[ProgressFn] = None,
 ) -> SeedCheck:
     """Run the check on ``out_dir``'s search runs.
 
     ``lookup`` (None: offline) explains misses with OpenAlex's metadata and
     indexing; ``semantic_scholar`` also asks Semantic Scholar whether it
     indexes a missed paper, when it is one of the protocol's sources.
+    ``progress`` is told when the results are read and of each lookup.
     """
     out_dir = Path(out_dir)
     papers, checked = papers_to_check(protocol)
     if not (out_dir / "runs").is_dir():
         raise SeedCheckError(f"no runs in {out_dir}: run 'papervisor search' first")
+    emit(progress, STEP, f"Reading the latest search results in {out_dir} ...")
     results = latest_results(protocol, out_dir)
     found_in = {c.label: _index(c.records) for c in results.columns if c.was_run}
     corpus = _corpus(out_dir)
     capped = [c.label for c in results.columns if c.capped]
     check = SeedCheck(protocol, checked, results.columns, [], results.skipped)
+    asked = _Asked(lookup, semantic_scholar, progress)
     for seed in papers:
         marks = {
             c.label: _found(found_in[c.label], seed) if c.was_run else None
@@ -118,9 +123,42 @@ def run_seed_check(
         }
         paper = PaperResult(seed=seed, marks=marks)
         if not paper.found:
-            _explain(paper, protocol, corpus, lookup, semantic_scholar, capped)
+            _explain(paper, protocol, corpus, asked, capped)
         check.papers.append(paper)
     return check
+
+
+@dataclass
+class _Asked:
+    """Which sources are asked about a missed paper, and who is told."""
+
+    lookup: Optional[SeedLookup]
+    semantic_scholar: bool
+    progress: Optional[ProgressFn]
+    lookups: int = 0
+
+    def tell(self, paper: PaperResult, source: str, found: Found) -> None:
+        """Report one lookup and its answer."""
+        self.lookups += 1
+        if found.error:
+            answer = f"failed: {found.error}"
+        else:
+            answer = "indexed" if found.indexed else "not indexed"
+        emit(
+            self.progress,
+            LOOKUP,
+            f"  lookup {self.lookups}: {source}, {_short(paper.label)} ... {answer}",
+            number=self.lookups,
+            source=source,
+            paper=paper.label,
+            indexed=found.indexed,
+            error=found.error,
+        )
+
+
+def _short(text: str, limit: int = 60) -> str:
+    """``text`` cut to ``limit`` characters, for a progress line."""
+    return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
 def seed_data(seed: Seed) -> Dict[str, Any]:
@@ -153,8 +191,7 @@ def _explain(
     paper: PaperResult,
     protocol: Protocol,
     corpus: "Known[Dict[str, Any]]",
-    lookup: Optional[SeedLookup],
-    semantic_scholar: bool,
+    asked: _Asked,
     capped: List[str],
 ) -> None:
     """Gather what is known about a missed paper and why it was missed."""
@@ -162,12 +199,15 @@ def _explain(
     record = corpus.find(seed_data(paper.seed), seed=True)
     if record is not None:
         _fill(meta, _from_record(record), "corpus")
+    lookup = asked.lookup
     if lookup is not None:
         found = lookup.openalex(paper.seed)
+        asked.tell(paper, OPENALEX, found)
         _note_lookup(paper, protocol, OPENALEX, found)
         _fill(meta, found, OPENALEX)
-        if semantic_scholar and SEMANTIC_SCHOLAR in protocol.sources:
+        if asked.semantic_scholar and SEMANTIC_SCHOLAR in protocol.sources:
             found = lookup.semantic_scholar(paper.seed)
+            asked.tell(paper, SEMANTIC_SCHOLAR, found)
             _note_lookup(paper, protocol, SEMANTIC_SCHOLAR, found)
     seed = paper.seed
     _fill(meta, Found(indexed=True, title=seed.title, year=seed.year), "protocol")

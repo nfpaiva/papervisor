@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from ..progress import add_quiet_argument, stderr_progress
 from ..protocol.loader import load_protocol
 from .corpus import corpus_lock
 from .runner import DedupeResult, run_dedupe
@@ -27,6 +28,7 @@ def register_dedupe_parser(subparsers: Any) -> None:
         action="store_true",
         help="Report what would change without writing any file",
     )
+    add_quiet_argument(parser)
 
 
 def run_dedupe_command(args: argparse.Namespace) -> int:
@@ -37,7 +39,12 @@ def run_dedupe_command(args: argparse.Namespace) -> int:
         if not (out_dir / "runs").is_dir():
             raise ValueError(f"no runs in {out_dir}: run 'papervisor search' first")
         with corpus_lock(out_dir):
-            result = run_dedupe(protocol.id, out_dir, dry_run=args.dry_run)
+            result = run_dedupe(
+                protocol.id,
+                out_dir,
+                dry_run=args.dry_run,
+                progress=stderr_progress(args.quiet),
+            )
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

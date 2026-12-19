@@ -16,6 +16,7 @@ record of what was suggested.
 """
 
 import json
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,6 +32,7 @@ from ..llm import (
     LLMRequest,
     LLMResponse,
 )
+from ..progress import ANSWER_RECEIVED, REQUEST_SENT, STEP, ProgressFn, emit
 from ..protocol.model import Protocol
 from ..protocol.queries import run_metadata
 from ..runkinds import SEARCH_REVIEW
@@ -87,12 +89,15 @@ def run_search_review(
     settings: ReviewSettings = ReviewSettings(),
     count: Optional[CountFn] = None,
     now: Optional[datetime] = None,
+    progress: Optional[ProgressFn] = None,
 ) -> ReviewResult:
     """Ask for the review, and write the run, the report and the decisions.
 
     ``count`` (None: no counts) counts on OpenAlex the results each
     suggested term would add. A failed request or an unusable answer is
     recorded in run.json and returned as ``error``; nothing else is written.
+    ``progress`` is told when the request is sent, when the answer arrives
+    and of each count request.
     """
     out_dir = Path(out_dir)
     started = now or datetime.now(timezone.utc)
@@ -101,10 +106,21 @@ def run_search_review(
     result = ReviewResult(run_id=run_id, run_dir=run_dir)
     run = _run_record(protocol, protocol_path, out_dir, request, settings, started)
     run["run_id"] = run_id
+    emit(
+        progress,
+        REQUEST_SENT,
+        f"Asking {request.model} (effort {request.effort}) to review the search "
+        "strategy; an answer can take a few minutes ...",
+        model=request.model,
+        effort=request.effort,
+        run_id=run_id,
+    )
+    sent = time.monotonic()
     try:
         response = client.complete(request)
         run["response"] = response.to_record()
         result.review = parse_review(response.text)
+        _answered(progress, time.monotonic() - sent, len(result.review.suggestions))
     except LLMError as exc:
         if exc.response is not None:
             run["response"] = exc.response.to_record()
@@ -112,12 +128,26 @@ def run_search_review(
         _write_run(run_dir, run)
         return result
     if count is not None:
-        result.counts = count_terms(protocol, result.review.suggestions, count)
+        emit(progress, STEP, "Counting the suggested terms on OpenAlex ...")
+        result.counts = count_terms(
+            protocol, result.review.suggestions, count, progress=progress
+        )
     run["suggestions"] = [s.to_dict() for s in result.review.suggestions]
     run["counts"] = {key: value.to_dict() for key, value in result.counts.items()}
     _write_run(run_dir, run)
     _write_outputs(result, result.review, out_dir, run, response, started)
     return result
+
+
+def _answered(progress: Optional[ProgressFn], seconds: float, found: int) -> None:
+    """Report that the answer arrived, and what it holds."""
+    emit(
+        progress,
+        ANSWER_RECEIVED,
+        f"Answer received after {seconds:.0f} s: {found} suggestions.",
+        seconds=seconds,
+        suggestions=found,
+    )
 
 
 def _run_record(
