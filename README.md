@@ -121,6 +121,18 @@ Run 20261219T101500Z: 21 searches, written to ~/reviews/my_review/runs/20261219T
 
 The summary stays on stdout, so a script that reads it is unaffected; `--quiet` turns the progress lines off. A search stopped with Ctrl-C says which run folder it left: that folder has no `run.json`, and `dedupe` skips it.
 
+A source may match a query more loosely than it reads (word stems, or the words of a quoted phrase near each other). So each search's records are checked against the terms of its query, and the summary warns when most of them lack the terms:
+
+```text
+Warning: most records of these searches do not contain the query's terms in the title or abstract. The source matched more loosely than the query reads; nothing was dropped.
+  q7/openalex: 2 of 280 records contain a term of block 'behavioral_pairing'
+```
+
+- **A record matches** when its title or abstract contains at least one term of every block of the query, as plain text from the start of a word (so a plural matches); case, accents and hyphens are ignored.
+- **Records without an abstract** that do not match are counted apart, since the term may be in the abstract the source did not give.
+- **The warning** appears when fewer than half of the records that could be checked match, for a search with at least 10 of them. Raw queries are not checked.
+- **Nothing is dropped.** The figures of every search are in `run.json` (`term_match` per query, `term_warnings` for the run); you decide whether to tighten the query.
+
 | Source | Access | Notes |
 |---|---|---|
 | OpenAlex | `OPENALEX_API_KEY` (free key, recommended) | Searches **title and abstract** (`title_and_abstract.search`), not full text. Without a key: a small daily budget per IP and at most 10,000 results per query. |
