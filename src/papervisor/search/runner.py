@@ -21,6 +21,15 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
 
 from .. import __version__
+from ..progress import (
+    QUERY_FINISHED,
+    QUERY_PAGE,
+    QUERY_STARTED,
+    RETRY,
+    RUN_STARTED,
+    ProgressFn,
+    emit,
+)
 from ..protocol.model import Protocol
 from ..protocol.queries import SourceQuery, build_source_queries, run_metadata
 from .base import Connector, MissingImportError, SearchContext
@@ -81,8 +90,14 @@ def run_search(
     sources: Optional[Iterable[str]] = None,
     env: Optional[Mapping[str, str]] = None,
     now: Optional[datetime] = None,
+    progress: Optional[ProgressFn] = None,
 ) -> RunResult:
-    """Run the protocol's searches and write the run under ``out_dir/runs``."""
+    """Run the protocol's searches and write the run under ``out_dir/runs``.
+
+    ``progress`` is told when the run folder is created, when each query
+    starts on a source, each page it reads, how it ended, and each retry
+    after HTTP 429, a server error or a timeout.
+    """
     started = now or datetime.now(timezone.utc)
     if sources is not None:
         sources = list(dict.fromkeys(sources))  # --source a --source a runs a once
@@ -91,28 +106,146 @@ def run_search(
     run_id, run_dir = new_run_dir(Path(out_dir), started)
     queries = build_source_queries(protocol, sources)
     environment = dict(os.environ if env is None else env)
-    connector_for = _one_per_source(connector_for)
-    outcomes = [
-        _run_query(
-            query, protocol, protocol_path, run_dir, run_id, connector_for, environment
-        )
-        for query in queries
-    ]
+    connector_for = _one_per_source(connector_for, progress)
+    emit(
+        progress,
+        RUN_STARTED,
+        f"Run {run_id}: {len(queries)} searches, written to {run_dir}",
+        run_id=run_id,
+        run_dir=str(run_dir),
+        total=len(queries),
+    )
+    job = _Job(protocol, protocol_path, run_dir, run_id, connector_for, environment)
+    outcomes = []
+    for number, query in enumerate(queries, start=1):
+        step = _Step(number, len(queries), progress)
+        step.started(query)
+        outcome = _run_query(query, job, step)
+        step.finished(outcome)
+        outcomes.append(outcome)
     _write_run_json(run_dir, run_id, started, metadata, outcomes)
     return RunResult(run_id=run_id, run_dir=run_dir, outcomes=outcomes)
 
 
-def _one_per_source(connector_for: ConnectorFactory) -> ConnectorFactory:
-    """Reuse one connector per source, so rate limits hold across queries."""
+@dataclass(frozen=True)
+class _Job:
+    """What every query of one run shares."""
+
+    protocol: Protocol
+    protocol_path: Path
+    run_dir: Path
+    run_id: str
+    connector_for: ConnectorFactory
+    env: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class _Step:
+    """One query's place in the run, and how to report on it."""
+
+    number: int
+    total: int
+    progress: Optional[ProgressFn]
+
+    def _data(self, query: SourceQuery) -> Dict[str, Any]:
+        """What every event of this query says about it."""
+        return {
+            "source": query.source,
+            "query_id": query.query_id,
+            "number": self.number,
+            "total": self.total,
+        }
+
+    def _label(self, query: SourceQuery) -> str:
+        """``[3/21] openalex q3``."""
+        return f"[{self.number}/{self.total}] {query.source} {query.query_id}"
+
+    def started(self, query: SourceQuery) -> None:
+        """The query is about to be sent."""
+        emit(
+            self.progress,
+            QUERY_STARTED,
+            f"{self._label(query)} ...",
+            **self._data(query),
+        )
+
+    def page(self, outcome: QueryOutcome, records: int) -> None:
+        """One more page of the query's results was read."""
+        query = outcome.query
+        emit(
+            self.progress,
+            QUERY_PAGE,
+            f"{self._label(query)} ... page {outcome.pages}, {records} records",
+            detail=True,
+            **self._data(query),
+            page=outcome.pages,
+            records=min(records, query.max_results),
+            total_available=outcome.total_available,
+            max_results=query.max_results,
+        )
+
+    def finished(self, outcome: QueryOutcome) -> None:
+        """The query ended: with records, or with an error."""
+        query = outcome.query
+        pages = "1 page" if outcome.pages == 1 else f"{outcome.pages} pages"
+        line = f"{self._label(query)} ... {outcome.records} records ({pages})"
+        if outcome.status != STATUS_OK:
+            line += f"  [{outcome.status}] {outcome.error}"
+        emit(
+            self.progress,
+            QUERY_FINISHED,
+            line,
+            **self._data(query),
+            status=outcome.status,
+            records=outcome.records,
+            pages=outcome.pages,
+            total_available=outcome.total_available,
+            error=outcome.error,
+        )
+
+
+def _one_per_source(
+    connector_for: ConnectorFactory, progress: Optional[ProgressFn] = None
+) -> ConnectorFactory:
+    """Reuse one connector per source, so rate limits hold across queries.
+
+    Each connector's HTTP client reports its retries to ``progress``.
+    """
     cache: Dict[str, Connector] = {}
 
     def cached(source: str) -> Connector:
         """Return the run's connector for ``source``, creating it once."""
         if source not in cache:
             cache[source] = connector_for(source)
+            _report_retries(cache[source], source, progress)
         return cache[source]
 
     return cached
+
+
+def _report_retries(
+    connector: Connector, source: str, progress: Optional[ProgressFn]
+) -> None:
+    """Send the retries of ``connector``'s HTTP client to ``progress``.
+
+    A connector without one (an import from a file) has nothing to retry.
+    """
+    client = getattr(connector, "client", None)
+    if progress is None or client is None or not hasattr(client, "on_retry"):
+        return
+
+    def retrying(problem: str, wait: float) -> None:
+        """Say what failed and how long the client waits."""
+        emit(
+            progress,
+            RETRY,
+            f"  {source}: {problem}, retrying in {wait:.0f} s",
+            source=source,
+            problem=problem,
+            wait=wait,
+        )
+
+    client.on_retry = retrying
 
 
 def new_run_dir(out_dir: Path, started: datetime) -> "tuple[str, Path]":
@@ -131,27 +264,20 @@ def new_run_dir(out_dir: Path, started: datetime) -> "tuple[str, Path]":
         return run_id, runs / run_id
 
 
-def _run_query(
-    query: SourceQuery,
-    protocol: Protocol,
-    protocol_path: Path,
-    run_dir: Path,
-    run_id: str,
-    connector_for: ConnectorFactory,
-    env: Mapping[str, str],
-) -> QueryOutcome:
+def _run_query(query: SourceQuery, job: _Job, step: _Step) -> QueryOutcome:
     """Run one query on one source, saving raw pages and records."""
+    env, run_id = job.env, job.run_id
     outcome = QueryOutcome(query=query)
-    query_dir = run_dir / query.source / query.query_id
+    query_dir = job.run_dir / query.source / query.query_id
     query_dir.mkdir(parents=True, exist_ok=True)
     context = SearchContext(
         env=env,
-        protocol_dir=Path(protocol_path).resolve().parent,
-        pop_csv=protocol.queries[query.query_id].pop_csv,
+        protocol_dir=Path(job.protocol_path).resolve().parent,
+        pop_csv=job.protocol.queries[query.query_id].pop_csv,
     )
     records: List[Record] = []
     try:
-        for page in connector_for(query.source).search(query, context):
+        for page in job.connector_for(query.source).search(query, context):
             outcome.pages += 1
             _write_bytes(
                 query_dir / f"page_{outcome.pages:03d}.{page.raw_ext}", page.raw
@@ -159,6 +285,7 @@ def _run_query(
             outcome.requests.append(page.request)
             outcome.total_available = page.total_available
             records.extend(page.records)
+            step.page(outcome, len(records))
             if len(records) >= query.max_results:
                 break
     except MissingImportError as exc:

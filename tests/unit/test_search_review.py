@@ -536,3 +536,56 @@ def test_cli_failed_review_exits_1(
     err = capsys.readouterr().err
     assert "Error: no Anthropic credentials found" in err
     assert "is kept in" in err
+
+
+# --- progress (#65) ---------------------------------------------------------------
+
+
+def test_progress_reports_the_request_the_answer_and_each_count(
+    tmp_path: Path,
+) -> None:
+    """One event when the request is sent, one for the answer, one per count."""
+    events: List[Any] = []
+    review(tmp_path, count=fake_count([]), progress=events.append)
+    kinds = [e.kind for e in events]
+    assert kinds[:3] == ["request_sent", "answer_received", "step"]
+    assert "claude-opus-5-5 (effort" in events[0].message
+    assert "can take a few minutes" in events[0].message
+    assert events[1].data["suggestions"] == 2
+    counts = [e for e in events if e.kind == "count"]
+    assert [(e.data["query_id"], e.data["term"]) for e in counts][:4] == [
+        ("q1", None),
+        ("q1", "call centre"),
+        ("q2", None),
+        ("q2", "call centre"),
+    ]
+    assert [e.data["number"] for e in counts] == list(range(1, len(counts) + 1))
+    assert counts[0].message == "  count 1: q1 as it is ... 100 results"
+    assert counts[1].message == "  count 2: q1 with 'call centre' ... 130 results"
+
+
+def test_a_failed_review_reports_no_answer(tmp_path: Path) -> None:
+    """When the request fails, only its sending was reported."""
+    events: List[Any] = []
+    client = FakeClient(error=LLMError("the API refused"))
+    result = review(tmp_path, client, progress=events.append)
+    assert result.error
+    assert [e.kind for e in events] == ["request_sent"]
+
+
+def test_cli_review_progress_goes_to_stderr_unless_quiet(
+    monkeypatch: pytest.MonkeyPatch, capsys: Any, tmp_path: Path
+) -> None:
+    """The progress lines are on stderr; --quiet leaves stderr empty."""
+    monkeypatch.setattr(
+        "papervisor.searchreview.commands.make_client", lambda: FakeClient()
+    )
+    path = write_protocol(tmp_path)
+    argv = ["protocol", "review", "--protocol", str(path), "--out", str(tmp_path / "o")]
+    assert run_cli(monkeypatch, *argv) == 0
+    loud = capsys.readouterr()
+    assert "Asking claude-opus-5-5" in loud.err
+    assert "Answer received after 0 s: 2 suggestions." in loud.err
+    assert "Asking" not in loud.out
+    assert run_cli(monkeypatch, *argv, "--quiet") == 0
+    assert capsys.readouterr().err == ""

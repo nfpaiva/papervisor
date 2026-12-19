@@ -622,3 +622,35 @@ def test_report_data_lists_columns_and_marks(tmp_path: Path) -> None:
     }
     assert data["papers"][0]["marks"] == {Q1_OA: False, Q1_S2: None}
     assert data["protocol"] == {"id": "review", "version": "1.1"}
+
+
+# --- progress (#65) -----------------------------------------------------------
+
+
+def test_progress_reports_each_lookup(tmp_path: Path) -> None:
+    """One event when the results are read, one per lookup with its answer."""
+    protocol = parse_protocol(protocol_data(validation=["10.1000/known.one"]))
+    write_run(tmp_path, "20260101T000000Z", protocol, {Q1_OA: []})
+    lookup = FakeLookup(openalex=Found(indexed=None, error="SearchError: down"))
+    events: List[Any] = []
+    run_seed_check(protocol, tmp_path, lookup=lookup, progress=events.append)
+    assert [e.kind for e in events] == ["step", "lookup"]
+    assert events[1].message == (
+        "  lookup 1: openalex, doi:10.1000/known.one ... failed: SearchError: down"
+    )
+    assert events[1].data["source"] == "openalex"
+
+
+def test_cli_progress_goes_to_stderr_unless_quiet(
+    monkeypatch: pytest.MonkeyPatch, capsys: Any, tmp_path: Path
+) -> None:
+    """``check-seeds`` prints progress on stderr; --quiet prints none."""
+    path, out = review(tmp_path, found_all=False)
+    argv = ["protocol", "check-seeds", "--protocol", str(path), "--out", str(out)]
+    assert run_cli(monkeypatch, *argv, "--offline") == 0
+    loud = capsys.readouterr()
+    assert "Reading the latest search results" in loud.err
+    assert "Reading the latest" not in loud.out
+    assert run_cli(monkeypatch, *argv, "--offline", "--quiet") == 0
+    quiet = capsys.readouterr()
+    assert quiet.err == "" and quiet.out == loud.out

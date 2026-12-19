@@ -11,11 +11,13 @@ import yaml
 
 from papervisor.cli import main
 from papervisor.identifiers import make_record_id, normalize_title
+from papervisor.progress import ProgressEvent
 from papervisor.protocol import load_protocol
 from papervisor.protocol.queries import SourceQuery
 from papervisor.search import (
     MissingImportError,
     Page,
+    PoliteClient,
     Record,
     SearchContext,
     SearchError,
@@ -291,3 +293,106 @@ def test_cli_requires_out(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> No
     """There is no default output directory inside the repository."""
     protocol_path = write_protocol(tmp_path)
     assert run_cli(monkeypatch, "search", "--protocol", str(protocol_path)) == 2
+
+
+# --- progress (#65) -----------------------------------------------------------
+
+
+def test_progress_reports_each_query_as_it_starts_and_ends(tmp_path: Path) -> None:
+    """The callback gets the run folder, then start, pages and end per query."""
+    events: List[ProgressEvent] = []
+    connectors = {
+        "openalex": FakeConnector("openalex"),
+        "arxiv": FakeConnector("arxiv", SearchError("HTTP 503")),
+    }
+    result = run(tmp_path, connectors, progress=events.append)
+    assert events[0].kind == "run_started"
+    assert events[0].data["run_dir"] == str(result.run_dir)
+    assert events[0].data["total"] == 4
+    first = [e for e in events if e.data.get("number") == 1]
+    assert [e.kind for e in first] == [
+        "query_started",
+        "query_page",
+        "query_page",
+        "query_finished",
+    ]
+    assert first[0].message == "[1/4] openalex q1 ..."
+    assert first[1].detail and first[1].data["page"] == 1
+    assert first[1].data["total_available"] == 40
+    assert first[-1].message == "[1/4] openalex q1 ... 3 records (2 pages)"
+    assert first[-1].data["records"] == 3 and first[-1].data["status"] == "ok"
+    failed = [e for e in events if e.kind == "query_finished"][1]
+    assert failed.data["source"] == "arxiv" and failed.data["status"] == "error"
+    assert failed.message == (
+        "[2/4] arxiv q1 ... 2 records (1 page)  [error] SearchError: HTTP 503"
+    )
+
+
+class RetryingConnector(FakeConnector):
+    """A connector whose HTTP client meets one HTTP 429 per query."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.client = PoliteClient(min_interval=0)
+
+    def search(self, query: SourceQuery, context: SearchContext) -> Iterator[Page]:
+        assert self.client.on_retry is not None
+        self.client.on_retry("HTTP 429", 7.0)
+        return super().search(query, context)
+
+
+def test_progress_reports_retries(tmp_path: Path) -> None:
+    """A retry of the connector's HTTP client is an event naming the source."""
+    events: List[ProgressEvent] = []
+    connectors = {"openalex": RetryingConnector("openalex")}
+    run(tmp_path, connectors, sources=["openalex"], progress=events.append)
+    retries = [e for e in events if e.kind == "retry"]
+    assert len(retries) == 2
+    assert retries[0].message == "  openalex: HTTP 429, retrying in 7 s"
+    assert retries[0].data == {"source": "openalex", "problem": "HTTP 429", "wait": 7.0}
+
+
+def search_argv(tmp_path: Path) -> List[str]:
+    """The arguments of a search of the test protocol into tmp_path/out."""
+    protocol_path = write_protocol(tmp_path)
+    return ["search", "--protocol", str(protocol_path), "--out", str(tmp_path / "out")]
+
+
+def test_cli_progress_goes_to_stderr_and_quiet_silences_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """Progress lines are on stderr; stdout is the same with --quiet."""
+    connectors = {s: FakeConnector(s) for s in ("openalex", "arxiv")}
+    monkeypatch.setattr("papervisor.search.default_connector", lambda s: connectors[s])
+    argv = search_argv(tmp_path)
+    assert run_cli(monkeypatch, *argv) == 0
+    loud = capsys.readouterr()
+    assert "[1/4] openalex q1 ...\n" in loud.err
+    assert "[4/4] arxiv q2 ... 3 records (2 pages)" in loud.err
+    assert "page 1" not in loud.err
+    assert "[1/4]" not in loud.out
+    assert run_cli(monkeypatch, *argv, "--quiet") == 0
+    quiet = capsys.readouterr()
+    assert quiet.err == ""
+    assert quiet.out.splitlines()[:4] == loud.out.splitlines()[:4]
+
+
+class InterruptedConnector(FakeConnector):
+    """A connector the person stops with Ctrl-C during the first query."""
+
+    def search(self, query: SourceQuery, context: SearchContext) -> Iterator[Page]:
+        raise KeyboardInterrupt
+
+
+def test_cli_interrupted_search_names_the_folder_it_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """Ctrl-C exits 130 and says the run folder has no run.json, even quiet."""
+    connectors = {s: InterruptedConnector(s) for s in ("openalex", "arxiv")}
+    monkeypatch.setattr("papervisor.search.default_connector", lambda s: connectors[s])
+    assert run_cli(monkeypatch, *search_argv(tmp_path), "--quiet") == 130
+    (run_dir,) = (tmp_path / "out" / "runs").iterdir()
+    assert not (run_dir / "run.json").exists()
+    err = capsys.readouterr().err
+    assert f"The run folder {run_dir} is incomplete" in err
+    assert "'papervisor dedupe' will skip it" in err

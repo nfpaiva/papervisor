@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ..llm import DEFAULT_EFFORT, DEFAULT_MODEL, EFFORTS, ClaudeClient, LLMClient
+from ..progress import add_quiet_argument, stderr_progress
 from ..protocol.loader import load_protocol
 from .counts import CountFn, openalex_count
 from .decisions import DecisionsError, summarize
@@ -51,6 +52,7 @@ def register_review_parsers(commands: Any, protocol_help: str) -> None:
         action="store_true",
         help="Print exactly what would be sent, and send nothing",
     )
+    add_quiet_argument(review)
     summary = commands.add_parser(
         "review-summary",
         help="Count the decisions on a search review's suggestions",
@@ -78,6 +80,7 @@ def run_review_command(args: argparse.Namespace) -> int:
             make_client(),
             settings,
             count,
+            progress=stderr_progress(args.quiet),
         )
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
