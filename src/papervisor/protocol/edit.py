@@ -25,7 +25,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
-from .changelog import append_change, new_change
+from ..dedupe.corpus import atomic_write
+from .changelog import append_change, new_change, read_changes
 from .loader import TOP_LEVEL_KEYS
 from .model import Protocol
 from .queries import build_source_queries
@@ -231,19 +232,42 @@ def apply_edit(
         try:
             edited.logged = append_change(Path(out_dir), change)
         except (OSError, ValueError) as exc:
+            put_back(plan.path, plan.text_before)
             raise EditError(
-                f"the protocol was written as version {edited.version}, but the "
-                f"change log could not be: {exc}"
+                f"the change log could not be written ({exc}); the protocol was "
+                "put back as it was"
             ) from exc
     return edited
 
 
+def put_back(path: Path, text: str) -> None:
+    """Restore a protocol file after a write that could not be completed."""
+    with atomic_write(path) as handle:
+        handle.write(text)
+
+
+def check_log(out_dir: Path) -> None:
+    """Refuse, before anything is written, a change log that cannot be read.
+
+    Raises:
+        EditError: saying what is wrong with the log.
+    """
+    try:
+        read_changes(out_dir)
+    except ValueError as exc:
+        raise EditError(
+            f"the change log cannot be read, so the new version could not be "
+            f"logged: {exc}. Nothing was written."
+        ) from exc
+
+
 def _check_versioned(reason: str, out_dir: Optional[Path]) -> None:
-    """A new version needs a reason, and a review folder for its log."""
+    """A new version needs a reason, and a review folder with a readable log."""
     if not reason:
         raise EditError("a new version needs a one-line reason for the change log")
     if out_dir is None:
         raise EditError("a new version needs the review folder, for its change log")
+    check_log(out_dir)
 
 
 def _changed_or(plan: EditPlan, error: ProtocolFileError) -> EditError:
@@ -258,8 +282,20 @@ def _changed_or(plan: EditPlan, error: ProtocolFileError) -> EditError:
 
 
 def _searches(protocol: Protocol) -> List[Dict[str, Any]]:
-    """What every source receives: the queries, their filters and caps."""
-    return [query.to_dict() for query in build_source_queries(protocol)]
+    """What every source receives: the queries, their filters and caps.
+
+    A query's title and research question tags are not part of it.
+    """
+    return [
+        {
+            "source": query.source,
+            "query_id": query.query_id,
+            "query": query.query,
+            "filters": dict(query.filters),
+            "max_results": query.max_results,
+        }
+        for query in build_source_queries(protocol)
+    ]
 
 
 # --- the change in words ------------------------------------------------------

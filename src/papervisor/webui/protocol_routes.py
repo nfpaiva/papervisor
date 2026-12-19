@@ -37,7 +37,7 @@ from ..searchreview.counts import (
     openalex_count,
 )
 from .forms import TOKEN, require_token
-from .protocol_form import FormState, from_data, from_form, to_changes
+from .protocol_form import FormState, duplicates, from_data, from_form, to_changes
 from .store import ReviewStore
 
 # Where a validator's problem is shown: by the first part of its location.
@@ -66,11 +66,24 @@ class _Memory:
 
     ``texts`` are the last protocol texts shown, by hash: when the file
     changes on disk under an edit, the page can show what changed.
-    ``counts`` are the latest OpenAlex counts asked for, per block.
+    ``counts`` are the latest OpenAlex counts asked for, per block, of the
+    file with hash ``counted_sha256``: a saved change makes them stale, and
+    they are no longer shown.
     """
 
     texts: Dict[str, str] = field(default_factory=dict)
     counts: Dict[str, List[BlockTermCount]] = field(default_factory=dict)
+    counted_sha256: str = ""
+
+    def counts_for(self, sha256: str) -> Dict[str, List[BlockTermCount]]:
+        """The counts made of the file with this hash; none of another."""
+        return self.counts if sha256 == self.counted_sha256 else {}
+
+    def keep_counts(self, sha256: str, block: str, rows: List[BlockTermCount]) -> None:
+        """Keep a block's counts; those of an earlier file are dropped."""
+        if sha256 != self.counted_sha256:
+            self.counts, self.counted_sha256 = {}, sha256
+        self.counts[block] = rows
 
     def remember(self, document: ProtocolFile) -> None:
         """Keep a text shown, and forget the oldest beyond a few."""
@@ -93,17 +106,19 @@ def register_protocol_routes(
         state: FormState, problems: Optional[List[str]] = None, status: int = 200
     ) -> Any:
         """The page for ``state``, with the validator's problems placed."""
-        placed = _place(problems or [], state)
+        changes, log_error = _log(store)
         return (
             render_template(
                 "webui/protocol.html",
                 state=state,
-                problems=placed,
+                placed=_place(problems or [], state),
+                problems=problems,  # all of them, for the queries fragment
                 supported=SUPPORTED_SOURCES,
                 generated=_generated(store.protocol),
-                counts=memory.counts,
+                counts=memory.counts_for(state.sha256),
                 under=_under_criteria(store),
-                changes=_log(store),
+                changes=changes,
+                log_error=log_error,
                 protocol_path=store.protocol_path,
             ),
             status,
@@ -116,6 +131,9 @@ def register_protocol_routes(
             EditError: as :func:`plan_edit`; ``state`` is on the error.
         """
         state = from_form(request.form)
+        twice = duplicates(state)
+        if twice:
+            raise _with_state(EditError("some names are given twice", twice), state)
         try:
             data = ProtocolFile.read(store.protocol_path).data()
             changes, renames = to_changes(state, data)
@@ -206,17 +224,30 @@ def register_protocol_routes(
 
     @app.route("/protocol/count", methods=["POST"])
     def protocol_count() -> Any:
-        """Count the terms of one saved block on OpenAlex."""
+        """Count the terms of one saved block on OpenAlex.
+
+        The page's script asks for the counts alone and shows them in
+        place, so an edit under way is kept; without the script the page
+        is loaded again, as saved.
+        """
         require_token()
         block = request.form.get("block", "")
+        in_place = request.headers.get("X-Requested-With") == "fetch"
+        error = ""
         try:
+            document = ProtocolFile.read(store.protocol_path)
             store.reload_protocol()
             count = (count_factory or openalex_count)()
-            memory.counts[block] = count_block_terms(
-                store.protocol, block, count, os.environ
-            )
+            rows = count_block_terms(store.protocol, block, count, os.environ)
+            memory.keep_counts(document.sha256, block, rows)
         except ValueError as exc:
-            flash(str(exc), "error")
+            error = str(exc)
+        if in_place:
+            return render_template(
+                "webui/_counts.html", rows=memory.counts.get(block), error=error
+            )
+        if error:
+            flash(error, "error")
         return redirect(url_for("protocol_page") + f"#block-{block}")
 
 
@@ -335,9 +366,9 @@ def _under_criteria(store: ReviewStore) -> Dict[str, Any]:
     return {"version": version, "decisions": decisions, "llm": llm}
 
 
-def _log(store: ReviewStore) -> List[Any]:
-    """The change log, newest first; empty if it cannot be read."""
+def _log(store: ReviewStore) -> Tuple[List[Any], str]:
+    """The change log, newest first, and why it cannot be read if so."""
     try:
-        return list(reversed(read_changes(store.out_dir)))
-    except ValueError:
-        return []
+        return list(reversed(read_changes(store.out_dir))), ""
+    except ValueError as exc:
+        return [], str(exc)

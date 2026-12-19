@@ -413,3 +413,49 @@ def test_cli_count_terms(monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:
     assert "  optimization: failed: ValueError: HTTP 503" in captured.out
     assert "count 1: 'call center' alone ... 1013 results" in captured.err
     assert run_cli(monkeypatch, *argv, "--block", "nope") == 1
+
+
+# --- after review -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("content", ["{}\n", "false\n", "0\n", "- changes: 42\n"])
+def test_a_change_log_that_is_not_a_list_of_entries_is_refused(
+    tmp_path: Path, content: str
+) -> None:
+    """Falsy YAML is not an empty log, and an entry's changes must be a list."""
+    (tmp_path / CHANGES_FILE).write_text(content, "utf-8")
+    with pytest.raises(ValueError, match="must be a list"):
+        read_changes(tmp_path)
+    (tmp_path / CHANGES_FILE).write_text("", "utf-8")
+    assert read_changes(tmp_path) == []
+
+
+def test_nothing_is_written_when_the_log_cannot_take_the_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A broken log refuses the edit first; a failed append puts the file back."""
+    path = copy_of_example(tmp_path)
+    (tmp_path / CHANGES_FILE).write_text("not: a list\n", "utf-8")
+    with pytest.raises(EditError, match="change log cannot be read"):
+        apply_edit(plan_edit(path, {"year_to": 2026}), tmp_path, reason="wider")
+    assert path.read_text("utf-8") == EXAMPLE.read_text("utf-8")
+    (tmp_path / CHANGES_FILE).unlink()
+
+    def full_disk(*args: Any, **kwargs: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("papervisor.protocol.edit.append_change", full_disk)
+    with pytest.raises(EditError, match="put back as it was"):
+        apply_edit(plan_edit(path, {"year_to": 2026}), tmp_path, reason="wider")
+    assert path.read_text("utf-8") == EXAMPLE.read_text("utf-8")
+
+
+def test_research_question_tags_are_not_part_of_the_search(tmp_path: Path) -> None:
+    """Retagging a query sends every source the same request: no new version."""
+    path = copy_of_example(tmp_path)
+    data = ProtocolFile.read(path).data()
+    data["queries"]["q1"]["rq"] = ["RQ2"]
+    plan = plan_edit(path, {"queries": data["queries"]})
+    assert not plan.search_changed and plan.summary == ["query 'q1': changed rq"]
+    data["queries"]["q1"]["max_results"] = 50
+    assert plan_edit(path, {"queries": data["queries"]}).search_changed

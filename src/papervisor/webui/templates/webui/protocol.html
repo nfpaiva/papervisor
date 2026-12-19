@@ -1,6 +1,6 @@
 {% extends "webui/base.html" %}
 {% block title %}Protocol{% endblock %}
-{% macro told(section) %}{% if problems.get(section) %}<div class="notice exclude"><ul>{% for problem in problems[section] %}<li>{{ problem }}</li>{% endfor %}</ul></div>{% endif %}{% endmacro %}
+{% macro told(section) %}{% if placed.get(section) %}<div class="notice exclude"><ul>{% for problem in placed[section] %}<li>{{ problem }}</li>{% endfor %}</ul></div>{% endif %}{% endmacro %}
 {% macro pairs(prefix, rows, code_hint) %}
   <input type="hidden" name="{{ prefix }}_rows" value="{{ rows | length }}">
   <table class="terms"><tbody>
@@ -69,13 +69,9 @@
     </div>
     <textarea name="block_terms_{{ i }}" rows="{{ [row.terms.count('\n') + 2, 3] | max }}">{{ row.terms }}</textarea>
     {% if row.orig %}
-      {% if counts.get(row.orig) %}
-      <table class="terms"><tbody>
-        {% for count in counts[row.orig] %}<tr><td>{{ count.term }}</td><td class="muted">{% if count.error %}failed: {{ count.error }}{% else %}{{ "{:,}".format(count.results) }} on OpenAlex{% endif %}</td></tr>{% endfor %}
-      </tbody></table>
-      {% endif %}
+      <div class="counts">{% with rows = counts.get(row.orig), error = "" %}{% include "webui/_counts.html" %}{% endwith %}</div>
       <div class="row">
-        <button type="submit" form="count-form" name="block" value="{{ row.orig }}">Count on OpenAlex</button>
+        <button type="submit" form="count-form" name="block" value="{{ row.orig }}" class="count">Count on OpenAlex</button>
         <span class="muted">Sends this block's terms, as saved, to OpenAlex: one request per term, each term on its own under the protocol's years and language.</span>
       </div>
     {% endif %}
@@ -98,7 +94,7 @@
       {% if row.orig %}<label><input type="checkbox" name="query_remove_{{ i }}" value="1" {{ "checked" if row.remove }}> remove</label>{% endif %}
     </div>
     <div class="row">Blocks:
-      {% for block in state.blocks %}{% if block.name %}<label><input type="checkbox" name="query_blocks_{{ i }}" value="{{ loop.index0 }}" {{ "checked" if loop.index0 in row.blocks }}> {{ block.name }}</label>{% endif %}{% endfor %}
+      {% for block in state.blocks %}<label><input type="checkbox" name="query_blocks_{{ i }}" value="{{ loop.index0 }}" {{ "checked" if loop.index0 in row.blocks }}> {% if block.name %}{{ block.name }}{% else %}<span class="muted">the new block</span>{% endif %}</label>{% endfor %}
     </div>
     <div class="row">
       <label>Research questions <input type="text" name="query_rq_{{ i }}" value="{{ row.rq }}" size="14" placeholder="RQ1, RQ2"></label>
@@ -120,7 +116,7 @@
   <h2>Seeds and validation papers</h2>
   {{ told("seeds") }}
   <div class="card">
-    <p class="muted">One paper per line: a DOI, a title, or <code>DOI | title | year</code> with any of the three left out.</p>
+    <p class="muted">One paper per line: a DOI, a title, <code>title | year</code>, or <code>DOI | title | year</code> where a part may be left empty.</p>
     <label>Seeds, to snowball from<textarea name="seeds" rows="{{ [state.seeds.count('\n') + 2, 3] | max }}">{{ state.seeds }}</textarea></label>
     <label>Validation papers, known before searching (for the seed check)<textarea name="validation" rows="{{ [state.validation.count('\n') + 2, 3] | max }}">{{ state.validation }}</textarea></label>
   </div>
@@ -135,7 +131,9 @@
 </form>
 
 <h2>Change log</h2>
-{% if changes %}
+{% if log_error %}
+<div class="notice exclude">The change log cannot be read, so a new version cannot be saved until it is fixed: {{ log_error }}</div>
+{% elif changes %}
 <table>
   <thead><tr><th>Version</th><th>When</th><th>Why</th><th>What changed</th></tr></thead>
   <tbody>
@@ -149,20 +147,39 @@
 {% endif %}
 
 <script>
-  // While the form is edited, show the query each source would receive.
   (function () {
     var form = document.getElementById("protocol-form");
     var box = document.getElementById("generated");
     var timer = null;
+    var revision = 0;
+    // While the form is edited, show the query each source would receive.
+    // An answer that arrives after a newer edit is dropped.
     function refresh() {
+      var asked = ++revision;
       fetch("{{ url_for('protocol_queries') }}", {method: "POST", body: new FormData(form)})
         .then(function (response) { return response.ok ? response.text() : null; })
-        .then(function (html) { if (html !== null) { box.innerHTML = html; } })
+        .then(function (html) { if (html !== null && asked === revision) { box.innerHTML = html; } })
         .catch(function () {});
     }
     form.addEventListener("input", function () {
       clearTimeout(timer);
       timer = setTimeout(refresh, 500);
+    });
+    // Count a block's terms in place, so an edit under way is kept.
+    var counting = document.getElementById("count-form");
+    form.querySelectorAll("button.count").forEach(function (button) {
+      button.addEventListener("click", function (event) {
+        event.preventDefault();
+        var data = new FormData(counting);
+        data.append("block", button.value);
+        var shown = button.closest(".card").querySelector(".counts");
+        button.disabled = true;
+        fetch(counting.action, {method: "POST", body: data, headers: {"X-Requested-With": "fetch"}})
+          .then(function (response) { return response.ok ? response.text() : null; })
+          .then(function (html) { if (html !== null) { shown.innerHTML = html; } })
+          .catch(function () {})
+          .then(function () { button.disabled = false; });
+      });
     });
   })();
 </script>

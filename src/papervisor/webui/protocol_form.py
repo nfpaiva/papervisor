@@ -7,13 +7,15 @@ posted as it was shown gives back the file's own values, so saving without
 editing changes nothing.
 
 Seeds and validation papers are a line each: a DOI or a title as written
-in the file, or ``DOI | title | year`` with any of the three left out.
+in the file, ``title | year``, or ``DOI | title | year`` where a part may
+be left empty (``10.1000/a.b | | 2020``).
 """
+
+from collections import Counter
 
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from ..identifiers import normalize_doi
 from ..protocol.model import SUPPORTED_SOURCES
 
 BLANK_ROWS = 2
@@ -231,12 +233,44 @@ def _queries(
     return queries
 
 
+def duplicates(state: FormState) -> List[str]:
+    """Codes, block names and query ids given twice, each with its place.
+
+    Rows become mappings, where the second of two would silently replace
+    the first; so they are reported like the validator's problems instead.
+    """
+    kept_blocks = [row.name for row in state.blocks if not row.remove and row.name]
+    kept_queries = [row.id for row in state.queries if not row.remove and row.id]
+    listed = {
+        "research_questions": [code for code, _ in _filled(state.questions)],
+        "criteria.include": [code for code, _ in _filled(state.include)],
+        "criteria.exclude": [code for code, _ in _filled(state.exclude)],
+    }
+    problems = [
+        f"{where}: '{code}' is given twice"
+        for where, codes in listed.items()
+        for code, times in Counter(codes).items()
+        if times > 1
+    ]
+    for kind, names in (("blocks", kept_blocks), ("queries", kept_queries)):
+        problems += [
+            f"{kind}.{name}: there are {times} with this name"
+            for name, times in Counter(names).items()
+            if times > 1
+        ]
+    return problems
+
+
 def seed_line(item: Any) -> str:
-    """A seed as one line: as written, or ``DOI | title | year``."""
+    """A seed as one line: as written, ``title | year`` or ``DOI | title | year``."""
     if not isinstance(item, dict):
         return str(item)
-    parts = [item.get("doi"), item.get("title"), item.get("year")]
-    return SEPARATOR.join(str(part) for part in parts if part is not None)
+    title, year = _text(item.get("title")), _text(item.get("year"))
+    if item.get("doi") is not None:
+        if not title and not year:
+            return str(item["doi"])
+        return SEPARATOR.join([str(item["doi"]), title, year]).strip()
+    return SEPARATOR.join([title, year]) if year else title
 
 
 def seed_items(text: str, current: List[Any]) -> List[Any]:
@@ -246,18 +280,17 @@ def seed_items(text: str, current: List[Any]) -> List[Any]:
 
 
 def _seed(line: str) -> Any:
-    """A seed from a line: plain text, or the parts around ``|``."""
-    if SEPARATOR.strip() not in line:
+    """A seed from a line: plain text, or the parts around ``|`` by position."""
+    parts = [part.strip() for part in line.split(SEPARATOR.strip())]
+    if len(parts) == 1:
         return line
-    parts = [part.strip() for part in line.split(SEPARATOR.strip()) if part.strip()]
-    item: Dict[str, Any] = {}
-    if parts and parts[-1].isdigit():
-        item["year"] = int(parts.pop())
-    if parts and normalize_doi(parts[0]):
-        item["doi"] = parts.pop(0)
-    if parts:
-        item["title"] = SEPARATOR.join(parts)
-    return {key: item[key] for key in ("doi", "title", "year") if key in item}
+    if len(parts) > 3:  # a title with bars in it
+        return {"title": line}
+    slots = dict(zip(("doi", "title", "year")[-len(parts) :], parts))
+    item = {key: value for key, value in slots.items() if value}
+    if "year" in item:  # not a number: left for the validator to refuse
+        item["year"] = _number(item["year"])
+    return item
 
 
 def _query_row(query_id: str, spec: Mapping[str, Any], names: List[str]) -> QueryRow:

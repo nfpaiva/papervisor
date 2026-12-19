@@ -421,3 +421,115 @@ def test_a_seed_line_reads_back_as_it_was_written(line: str) -> None:
     assert seed_line(item) == line
     kept: Dict[str, Any] = {"doi": "10.1000/a.b"}
     assert seed_items("10.1000/a.b", [kept]) == [kept]  # stays a mapping
+
+
+# --- after review -------------------------------------------------------------
+
+
+def test_a_name_given_twice_is_refused_where_it_is(tmp_path: Path) -> None:
+    """A second row with a code, block or query of the same name replaces nothing."""
+    page = Page(tmp_path)
+    fields = page.form(
+        rq_code_2="RQ1",
+        rq_text_2="Another first question?",
+        ec_code_3="EC1",
+        ec_text_3="Again",
+        block_name_3="setting",
+        block_terms_3="other",
+        query_id_2="q1",
+        query_blocks_2=["0"],
+    )
+    response = page.post("/protocol/preview", fields)
+    html = response.get_data(True)
+    assert response.status_code == 422
+    for problem in (
+        "research_questions: &#39;RQ1&#39; is given twice",
+        "criteria.exclude: &#39;EC1&#39; is given twice",
+        "blocks.setting: there are 2 with this name",
+        "queries.q1: there are 2 with this name",
+    ):
+        assert f"<li>{problem}</li>" in html
+    assert 'value="Another first question?"' in html  # the edit is kept
+    assert page.text() == EXAMPLE.read_text("utf-8")
+
+
+def test_seed_parts_keep_their_place_and_a_bad_year_is_refused(tmp_path: Path) -> None:
+    """``DOI | title | year`` by position; a year that is no number is a problem."""
+    from papervisor.webui.protocol_form import seed_items, seed_line
+
+    assert seed_items("10.1000/a.b | 1984 | ", []) == [
+        {"doi": "10.1000/a.b", "title": "1984"}
+    ]
+    assert seed_items("10.1000/a.b | | 2020", []) == [
+        {"doi": "10.1000/a.b", "year": 2020}
+    ]
+    assert seed_items("A title | 2020", []) == [{"title": "A title", "year": 2020}]
+    assert seed_line({"doi": "10.1000/a.b", "year": 2020}) == "10.1000/a.b |  | 2020"
+    assert seed_line({"doi": "10.1000/a.b"}) == "10.1000/a.b"
+    page = Page(tmp_path)
+    response = page.post("/protocol/preview", page.form(seeds="A title | soon"))
+    assert response.status_code == 422
+    assert "<li>seeds[0].year: " in response.get_data(True)
+
+
+def test_an_invalid_edit_shows_its_problems_not_the_saved_queries(
+    tmp_path: Path,
+) -> None:
+    """The fragment in the page gets every problem, wherever it is placed."""
+    page = Page(tmp_path)
+    html = page.post("/protocol/preview", page.form(block_terms_0="")).get_data(True)
+    fragment = html[html.index('id="generated"') : html.index("<h2>Seeds")]
+    assert "cannot be shown" in fragment and "<li>blocks.setting: " in fragment
+    assert "<code>" not in fragment
+
+
+def test_counts_are_shown_in_place_and_dropped_once_the_file_changes(
+    tmp_path: Path,
+) -> None:
+    """The script's request gets the counts alone; a saved change hides them."""
+    page = Page(tmp_path)
+    fields = posted(page.html(), "count-form")
+    response = page.client.post(
+        "/protocol/count",
+        data=MultiDict([*fields, ("block", "setting")]),
+        headers={"X-Requested-With": "fetch"},
+    )
+    fragment = response.get_data(True)
+    assert response.status_code == 200 and "<html" not in fragment
+    assert fragment.count("1,234 on OpenAlex") == 3
+    missing = page.client.post(
+        "/protocol/count",
+        data=MultiDict([*fields, ("block", "nope")]),
+        headers={"X-Requested-With": "fetch"},
+    ).get_data(True)
+    assert "the protocol has no block" in missing
+    assert page.html().count("1,234 on OpenAlex") == 3
+    preview = page.post("/protocol/preview", page.form(block_terms_0="help desk"))
+    assert confirm(page, preview.get_data(True), reason="narrower").status_code == 302
+    assert "on OpenAlex</td>" not in page.html()  # counts of the file as it was
+
+
+def test_a_change_log_that_cannot_be_read_is_reported(tmp_path: Path) -> None:
+    """The page says so, and a new version is not saved over it."""
+    page = Page(tmp_path)
+    page.out.mkdir()
+    (page.out / CHANGES_FILE).write_text("not: a list\n", "utf-8")
+    html = page.html()
+    assert (
+        "The change log cannot be read" in html and "must be a list of changes" in html
+    )
+    assert "No version has been logged yet" not in html
+    preview = page.post("/protocol/preview", page.form(year_to="2026")).get_data(True)
+    refused = confirm(page, preview, reason="wider")
+    assert refused.status_code == 422
+    assert "Nothing was written" in refused.get_data(True)
+    assert page.text() == EXAMPLE.read_text("utf-8")
+
+
+def test_a_new_block_can_be_ticked_in_the_edit_that_adds_it(tmp_path: Path) -> None:
+    """Every query offers the new block's row before it has a name."""
+    page = Page(tmp_path)
+    html = page.html()
+    assert html.count('<span class="muted">the new block</span>') == 3
+    assert 'name="query_blocks_0" value="3"' in html
+    assert "asked === revision" in html  # a late answer does not replace a newer one

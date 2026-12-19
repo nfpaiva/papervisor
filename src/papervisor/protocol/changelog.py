@@ -71,22 +71,31 @@ def read_changes(out_dir: Path) -> List[Change]:
     if not path.is_file():
         return []
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or []
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
         raise ValueError(f"cannot read {path}: {exc}") from exc
+    if data is None:  # an empty file
+        return []
     if not isinstance(data, list) or not all(isinstance(e, dict) for e in data):
         raise ValueError(f"{path}: must be a list of changes")
-    return [
-        Change(
-            version=str(entry.get("version", "")),
-            from_version=str(entry.get("from_version", "")),
-            at=str(entry.get("at", "")),
-            reason=str(entry.get("reason", "")),
-            by=str(entry.get("by", "")),
-            changes=[str(line) for line in entry.get("changes") or []],
-        )
-        for entry in data
-    ]
+    return [_change(entry, path) for entry in data]
+
+
+def _change(entry: Dict[str, Any], path: Path) -> Change:
+    """One entry of the file, checked."""
+    lines = entry.get("changes")
+    if lines is None:
+        lines = []
+    if not isinstance(lines, list):
+        raise ValueError(f"{path}: the 'changes' of an entry must be a list")
+    return Change(
+        version=str(entry.get("version", "")),
+        from_version=str(entry.get("from_version", "")),
+        at=str(entry.get("at", "")),
+        reason=str(entry.get("reason", "")),
+        by=str(entry.get("by", "")),
+        changes=[str(line) for line in lines],
+    )
 
 
 def append_change(out_dir: Path, change: Change) -> Path:

@@ -27,7 +27,7 @@ from ..dedupe.corpus import atomic_write
 from ..protocol.loader import _term_problem
 from ..locking import file_lock
 from ..protocol.changelog import append_change, new_change
-from ..protocol.edit import next_version
+from ..protocol.edit import EditError, check_log, next_version
 from ..protocol.model import Protocol, term_key
 from ..protocol.validation import ProtocolError
 from ..protocol.writer import ProtocolFile, ProtocolFileError
@@ -217,6 +217,10 @@ def _apply_locked(plan: ApplyPlan, now: datetime) -> Applied:
         raise ApplyError(
             f"{path} changed since the preview; nothing was written. Preview again."
         )
+    try:  # before anything is written: the new version must be loggable
+        check_log(_out_dir(decisions))
+    except EditError as exc:
+        raise ApplyError(str(exc)) from exc
     copy = decisions.run_dir / PROTOCOL_COPY
     try:
         with atomic_write(copy) as handle:
@@ -242,7 +246,16 @@ def _apply_locked(plan: ApplyPlan, now: datetime) -> Applied:
             f"the decisions could not be marked as applied ({exc}); the protocol "
             "was put back as it was"
         ) from exc
-    _log(plan, decisions, now)
+    try:
+        _log(plan, decisions, now)
+    except (OSError, ValueError) as exc:
+        _put_back(path, plan.text_before)
+        decisions.applied = None
+        decisions.save()
+        raise ApplyError(
+            f"the change log could not be written ({exc}); the protocol and "
+            "the decisions were put back as they were"
+        ) from exc
     return Applied(
         protocol_path=path,
         version=plan.to_version,
@@ -262,14 +275,12 @@ def _log(plan: ApplyPlan, decisions: DecisionsFile, now: datetime) -> None:
     entry = new_change(
         plan.to_version, plan.from_version, reason, lines, "protocol review-apply", now
     )
-    try:
-        append_change(decisions.run_dir.parent.parent, entry)
-    except (OSError, ValueError) as exc:
-        raise ApplyError(
-            f"the protocol was written as version {plan.to_version} and the "
-            f"decisions marked as applied, but the change log could not be "
-            f"written: {exc}"
-        ) from exc
+    append_change(_out_dir(decisions), entry)
+
+
+def _out_dir(decisions: DecisionsFile) -> Path:
+    """The review folder a decisions file belongs to: that of its run."""
+    return decisions.run_dir.parent.parent
 
 
 def _put_back(path: Path, text: str) -> None:

@@ -349,7 +349,8 @@ A decision made here goes through the same path as `import-decisions`: it is che
 - **Preview, then confirm:** "Preview the change" shows what would change, in words and line by line. Nothing is written before you confirm. An invalid edit is not saved; the validator's problems appear next to the block, query or section they concern.
 - **Version:** a change to the search asks for a new version and a one-line reason, added to the change log shown at the foot of the page.
 - **A file changed on disk** while you were editing is not overwritten: the page shows what changed in the file and your edit.
-- **Count on OpenAlex:** a button on each block counts its saved terms, one request per term. Opening or editing the page sends nothing.
+- **Count on OpenAlex:** a button on each block counts its saved terms, one request per term, and shows the counts in place. Opening or editing the page sends nothing, and the counts are hidden once the saved protocol changes.
+- **Seeds and validation papers** are one per line: a DOI, a title, `title | year`, or `DOI | title | year` where a part may be left empty.
 
 The protocol's `id` is not edited here: the runs in the review folder are matched to the protocol by it.
 
