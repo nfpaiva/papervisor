@@ -25,12 +25,18 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from ..dedupe.corpus import atomic_write
-from ..identifiers import normalize_title
 from ..protocol.loader import _term_problem
-from ..protocol.model import Protocol
+from ..locking import file_lock
+from ..protocol.model import Protocol, term_key
 from ..protocol.validation import ProtocolError
 from ..protocol.writer import ProtocolFile, ProtocolFileError
-from .decisions import ACCEPTED, PENDING, DecisionsFile, load_decisions
+from .decisions import (
+    ACCEPTED,
+    PENDING,
+    DecisionsError,
+    DecisionsFile,
+    load_decisions,
+)
 from .schema import ADD_TERMS, OTHER, Suggestion
 
 PROTOCOL_COPY = "protocol_before_apply.yaml"
@@ -191,11 +197,31 @@ def plan_apply(
 def apply_plan(plan: ApplyPlan, now: Optional[datetime] = None) -> Applied:
     """Write the plan: the protocol's copy, the protocol, then the decisions.
 
+    The decisions file is locked throughout, and read again first: the plan
+    stands only if the protocol and the decisions are still those it was
+    made from. If the decisions cannot be marked as applied, the protocol is
+    put back as it was.
+
     Raises:
-        ApplyError: if the protocol file changed since the plan was made;
-            nothing is written then.
+        ApplyError: if the protocol or the decisions changed since the plan
+            was made (nothing is written then), or a file cannot be written.
     """
+    try:
+        with file_lock(plan.decisions.path):
+            return _apply_locked(plan, now or datetime.now(timezone.utc))
+    except DecisionsError as exc:
+        raise ApplyError(str(exc)) from exc
+
+
+def _apply_locked(plan: ApplyPlan, now: datetime) -> Applied:
+    """Apply ``plan`` while its decisions file is locked."""
     path = plan.protocol_path
+    decisions = load_decisions(plan.decisions.path)
+    if decisions.decided() != plan.decisions.decided():
+        raise ApplyError(
+            f"the decisions in {decisions.path.name} changed since the preview; "
+            "nothing was written. Preview again."
+        )
     try:
         on_disk = path.read_text(encoding="utf-8")
     except OSError as exc:
@@ -204,16 +230,15 @@ def apply_plan(plan: ApplyPlan, now: Optional[datetime] = None) -> Applied:
         raise ApplyError(
             f"{path} changed since the preview; nothing was written. Preview again."
         )
-    decisions = plan.decisions
     copy = decisions.run_dir / PROTOCOL_COPY
-    with atomic_write(copy) as handle:
-        handle.write(plan.text_before)
     try:
+        with atomic_write(copy) as handle:
+            handle.write(plan.text_before)
         plan.document.write()
-    except (ProtocolFileError, ProtocolError) as exc:
-        raise ApplyError(str(exc)) from exc
+    except (OSError, ProtocolFileError, ProtocolError) as exc:
+        raise ApplyError(f"{exc}; the protocol was not changed") from exc
     decisions.applied = {
-        "at": (now or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
+        "at": now.isoformat(timespec="seconds"),
         "from_version": plan.from_version,
         "version": plan.to_version,
         "protocol_copy": f"runs/{decisions.run_dir.name}/{PROTOCOL_COPY}",
@@ -222,13 +247,26 @@ def apply_plan(plan: ApplyPlan, now: Optional[datetime] = None) -> Applied:
             for change in plan.changes
         },
     }
-    decisions.save()
+    try:
+        decisions.save()
+    except OSError as exc:
+        _put_back(path, plan.text_before)
+        raise ApplyError(
+            f"the decisions could not be marked as applied ({exc}); the protocol "
+            "was put back as it was"
+        ) from exc
     return Applied(
         protocol_path=path,
         version=plan.to_version,
         copy=copy,
         decisions=decisions.path,
     )
+
+
+def _put_back(path: Path, text: str) -> None:
+    """Restore the protocol file after a failed apply."""
+    with atomic_write(path) as handle:
+        handle.write(text)
 
 
 def stale_reasons(decisions: DecisionsFile, protocol: Protocol) -> List[str]:
@@ -357,7 +395,7 @@ def _change_term(
 ) -> None:
     """Add or remove one accepted term, or note why it is left out."""
     where = f"{suggestion.id}: {term!r}"
-    same = [t for t in change.after if normalize_title(t) == normalize_title(term)]
+    same = [t for t in change.after if term_key(t) == term_key(term)]
     if suggestion.action == ADD_TERMS:
         problem = _term_problem(term)
         if problem:

@@ -21,11 +21,12 @@ it always did.
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
 import yaml
 
 from ..dedupe.corpus import atomic_write
+from ..locking import file_lock
 from .schema import ADD_TERMS, REMOVE_TERMS, Suggestion
 
 PENDING, ACCEPTED, REJECTED, PARTIAL = "pending", "accepted", "rejected", "partial"
@@ -133,6 +134,20 @@ class DecisionsFile:
         entry.decision = decision
         entry.applied_change = applied_change.strip() if decision == ACCEPTED else ""
 
+    def decided(self) -> Dict[str, Any]:
+        """What the file decides: each decision and its terms, and ``applied``.
+
+        Notes are left out. Two reads of the file that decide the same
+        would change the protocol the same way.
+        """
+        return {
+            "applied": self.applied,
+            "entries": {
+                entry.id: [entry.decision, dict(entry.terms)]
+                for entry in self.entries.values()
+            },
+        }
+
     def save(self) -> None:
         """Write the file back, atomically."""
         data: Dict[str, Any] = {**self.info}
@@ -210,6 +225,25 @@ def load_decisions(path: Path) -> DecisionsFile:
         run=run,
         applied=dict(applied) if isinstance(applied, dict) else None,
     )
+
+
+def update_decisions(
+    path: Path, change: Callable[[DecisionsFile], None]
+) -> DecisionsFile:
+    """Read a decisions file, change it and write it back, as one step.
+
+    The file is locked meanwhile, so two saves (or a save and an apply)
+    cannot lose each other's changes. Nothing is written if ``change``
+    raises.
+
+    Raises:
+        DecisionsError: as :func:`load_decisions`, or from ``change``.
+    """
+    with file_lock(Path(path)):
+        decisions = load_decisions(path)
+        change(decisions)
+        decisions.save()
+    return decisions
 
 
 def summarize(path: Path) -> DecisionSummary:

@@ -11,9 +11,8 @@ import os
 from dataclasses import dataclass, field, replace
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
-from ..identifiers import normalize_title
 from ..protocol.loader import _term_problem
-from ..protocol.model import OPENALEX, Protocol
+from ..protocol.model import OPENALEX, Protocol, term_key
 from ..protocol.queries import SourceQuery, build_source_queries
 from ..search.base import SearchContext
 from ..search.http import SearchError, env_secrets, redact
@@ -115,10 +114,10 @@ class _Counter:
         ]
         if not users:
             result.notes.append(f"no query uses block {suggestion.block!r}")
-        known = {normalize_title(term) for term in terms}
+        known = {term_key(term) for term in terms}
         for term in suggestion.terms:
             problem = _term_problem(term)
-            if problem or normalize_title(term) in known:
+            if problem or term_key(term) in known:
                 result.notes.append(
                     f"{term!r} not counted: {problem or 'already in the block'}"
                 )

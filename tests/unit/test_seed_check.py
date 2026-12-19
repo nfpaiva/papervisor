@@ -214,6 +214,24 @@ def test_filters_changed_since_the_run_make_a_column_stale(tmp_path: Path) -> No
     assert [c.stale for c in columns if c.was_run] == [True]
 
 
+def test_edited_searches_are_counted_without_reading_records(tmp_path: Path) -> None:
+    """Of the searches run, how many the protocol changed since: run.json only."""
+    from papervisor.seedcheck.results import edited_since_run
+
+    protocol = parse_protocol(protocol_data())
+    assert edited_since_run(protocol, tmp_path) == (0, 0)
+    write_run(tmp_path, "20260101T000000Z", protocol, {Q1_OA: [], Q1_S2: []})
+    for records in (tmp_path / "runs").glob("*/*/*/records.jsonl"):
+        records.write_text("not json: never read\n", "utf-8")
+    assert edited_since_run(protocol, tmp_path) == (0, 2)
+    assert edited_since_run(
+        parse_protocol(protocol_data(year_from=2010)), tmp_path
+    ) == (
+        2,
+        2,
+    )
+
+
 def test_seeds_are_checked_without_a_validation_list(tmp_path: Path) -> None:
     """Without 'validation' the seeds are checked, with the weaker wording."""
     protocol = parse_protocol(

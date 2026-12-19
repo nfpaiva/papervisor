@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional
 
 from flask import Flask, abort, flash, redirect, render_template, request, url_for
 
-from ..identifiers import normalize_title
+from ..protocol.model import term_key
 from ..protocol.validation import ProtocolError
 from ..searchreview.apply import (
     ApplyError,
@@ -41,9 +41,10 @@ from ..searchreview.decisions import (
     load_decisions,
     review_name,
     summary_of,
+    update_decisions,
 )
 from ..searchreview.schema import ADD_TERMS, HEADINGS, Suggestion
-from ..seedcheck.results import latest_results
+from ..seedcheck.results import edited_since_run
 from .forms import require_token
 from .store import ReviewStore
 
@@ -145,14 +146,12 @@ def register_review_routes(app: Flask, store: ReviewStore) -> None:
     def review_save() -> Any:
         """Write the decisions; the protocol is not touched."""
         require_token()
-        decisions = named(request.form.get("name", ""))
-        name = review_name(decisions.path)
+        path = named(request.form.get("name", "")).path
+        name = review_name(path)
         try:
-            for suggestion_id in decisions.entries:
-                _decide_from_form(decisions, suggestion_id)
+            decisions = update_decisions(path, _decide_from_form)
         except DecisionsError as exc:
             abort(400, str(exc))
-        decisions.save()
         summary = summary_of(decisions)
         flash(
             f"Decisions saved: {len(summary.accepted)} accepted, "
@@ -217,16 +216,17 @@ def _reload(store: ReviewStore) -> None:
         flash(f"The protocol file cannot be read as it is now: {exc}", "error")
 
 
-def _decide_from_form(decisions: DecisionsFile, suggestion_id: str) -> None:
-    """Set one suggestion's decision from the posted form."""
+def _decide_from_form(decisions: DecisionsFile) -> None:
+    """Set every suggestion's decision from the posted form."""
     form = request.form
-    decisions.decide(
-        suggestion_id,
-        form.get(f"decision-{suggestion_id}", PENDING),
-        accepted_terms=form.getlist(f"term-{suggestion_id}"),
-        note=form.get(f"note-{suggestion_id}", ""),
-        applied_change=form.get(f"change-{suggestion_id}", ""),
-    )
+    for suggestion_id in decisions.entries:
+        decisions.decide(
+            suggestion_id,
+            form.get(f"decision-{suggestion_id}", PENDING),
+            accepted_terms=form.getlist(f"term-{suggestion_id}"),
+            note=form.get(f"note-{suggestion_id}", ""),
+            applied_change=form.get(f"change-{suggestion_id}", ""),
+        )
 
 
 def _listed(path: Path) -> Listed:
@@ -249,11 +249,8 @@ def _stale(decisions: DecisionsFile, store: ReviewStore) -> List[str]:
 
 def _edited_searches(store: ReviewStore) -> Dict[str, int]:
     """How many searches were edited since their last run, of those run."""
-    if not (store.out_dir / "runs").is_dir():
-        return {"edited": 0, "run": 0}
-    columns = latest_results(store.protocol, store.out_dir).columns
-    run = [column for column in columns if column.was_run]
-    return {"edited": sum(column.stale for column in run), "run": len(run)}
+    edited, run = edited_since_run(store.protocol, store.out_dir)
+    return {"edited": edited, "run": run}
 
 
 def _cards(decisions: DecisionsFile, store: ReviewStore) -> List[Card]:
@@ -288,14 +285,14 @@ def _term_rows(
 ) -> List[TermRow]:
     """A row per term: ticked as decided (all of them while pending)."""
     block = store.protocol.blocks.get(card.suggestion.block, ())
-    in_block = {normalize_title(term) for term in block}
+    in_block = {term_key(term) for term in block}
     rows = []
     for term, decision in card.entry.terms.items():
         rows.append(
             TermRow(
                 term=term,
                 taken=decision in (ACCEPTED, PENDING),
-                in_block=(normalize_title(term) in in_block)
+                in_block=(term_key(term) in in_block)
                 == (card.suggestion.action == ADD_TERMS),
                 counts={
                     str(row.get("query_id")): row

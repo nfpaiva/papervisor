@@ -64,17 +64,48 @@ class SearchResults:
 def latest_results(protocol: Protocol, out_dir: Path) -> SearchResults:
     """Read the latest good search results for every query and source."""
     skipped: List[str] = []
-    latest: Dict[Tuple[str, str], Tuple[Path, Dict[str, Any]]] = {}
-    for run_dir, meta in _search_runs(Path(out_dir), protocol.id, skipped):
-        for entry in meta.get("queries") or []:
-            if entry.get("status") == STATUS_OK:
-                key = (str(entry.get("query_id")), str(entry.get("source")))
-                latest[key] = (run_dir, entry)
+    latest = _latest_entries(protocol, Path(out_dir), skipped)
     columns = [
         _column(query, latest.get((query.query_id, query.source)))
         for query in build_source_queries(protocol)
     ]
     return SearchResults(columns=columns, skipped=skipped)
+
+
+def edited_since_run(protocol: Protocol, out_dir: Path) -> Tuple[int, int]:
+    """How many searches the protocol changed since they last ran, of those run.
+
+    Read from each run's run.json alone; no record is read.
+    """
+    if not (Path(out_dir) / "runs").is_dir():
+        return 0, 0
+    latest = _latest_entries(protocol, Path(out_dir), [])
+    ran = [
+        (query, latest[(query.query_id, query.source)][1])
+        for query in build_source_queries(protocol)
+        if (query.query_id, query.source) in latest
+    ]
+    return sum(_edited(entry, query) for query, entry in ran), len(ran)
+
+
+def _latest_entries(
+    protocol: Protocol, out_dir: Path, skipped: List[str]
+) -> Dict[Tuple[str, str], Tuple[Path, Dict[str, Any]]]:
+    """Per (query, source): the run.json entry of its latest good run, and the run."""
+    latest: Dict[Tuple[str, str], Tuple[Path, Dict[str, Any]]] = {}
+    for run_dir, meta in _search_runs(out_dir, protocol.id, skipped):
+        for entry in meta.get("queries") or []:
+            if entry.get("status") == STATUS_OK:
+                key = (str(entry.get("query_id")), str(entry.get("source")))
+                latest[key] = (run_dir, entry)
+    return latest
+
+
+def _edited(entry: Dict[str, Any], query: SourceQuery) -> bool:
+    """Whether the protocol now generates another query or other filters."""
+    return entry.get("query") != query.query or dict(
+        entry.get("filters") or {}
+    ) != dict(query.filters)
 
 
 def _search_runs(
@@ -113,7 +144,5 @@ def _column(
     column.records = [upgrade_record(record) for record in read_jsonl(path)]
     column.total_available = entry.get("total_available")
     column.max_results = int(entry.get("max_results") or query.max_results)
-    column.stale = entry.get("query") != query.query or dict(
-        entry.get("filters") or {}
-    ) != dict(query.filters)
+    column.stale = _edited(entry, query)
     return column

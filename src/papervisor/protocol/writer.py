@@ -23,6 +23,7 @@ from ruamel.yaml.error import YAMLError
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from ..dedupe.corpus import atomic_write
+from ..locking import file_lock
 from .loader import parse_protocol
 from .model import Protocol
 from .validation import ProtocolError
@@ -114,12 +115,14 @@ class ProtocolFile:
         block = blocks[name]
         if not isinstance(block, CommentedSeq):
             raise ProtocolFileError(f"{self.path}: block {name!r} is not a list")
-        wanted = [str(term) for term in terms]
+        # As the loader reads them: a term written with spaces around it is
+        # the same term, and stays where it is.
+        wanted = [str(term).strip() for term in terms]
         trailing = _detach_trailing(block)
         for index in reversed(range(len(block))):
-            if str(block[index]) not in wanted:
+            if str(block[index]).strip() not in wanted:
                 del block[index]
-        kept = {str(term) for term in block}
+        kept = {str(term).strip() for term in block}
         for term in wanted:
             if term not in kept:
                 block.append(term)
@@ -148,21 +151,26 @@ class ProtocolFile:
         """Replace the file with the changed text; return that text.
 
         Raises:
-            ProtocolFileError: if the file changed on disk since it was read.
+            ProtocolFileError: if the file changed on disk since it was read,
+                or cannot be written.
             ProtocolError: if the result is not a valid protocol.
         """
         self.check()
         text = self.render()
         try:
-            on_disk = self.path.read_text(encoding="utf-8")
+            # Locked from the check to the replacement: of two writers that
+            # read the same file, the second finds it changed and is refused.
+            with file_lock(self.path):
+                on_disk = self.path.read_text(encoding="utf-8")
+                if sha256_text(on_disk) != self.sha256:
+                    raise ProtocolFileError(
+                        f"{self.path} changed on disk since it was read; "
+                        "nothing was written"
+                    )
+                with atomic_write(self.path) as handle:
+                    handle.write(text)
         except OSError as exc:
-            raise ProtocolFileError(f"cannot read {self.path}: {exc}") from exc
-        if sha256_text(on_disk) != self.sha256:
-            raise ProtocolFileError(
-                f"{self.path} changed on disk since it was read; nothing was written"
-            )
-        with atomic_write(self.path) as handle:
-            handle.write(text)
+            raise ProtocolFileError(f"cannot write {self.path}: {exc}") from exc
         return text
 
 

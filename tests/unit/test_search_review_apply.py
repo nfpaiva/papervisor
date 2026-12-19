@@ -298,6 +298,82 @@ def test_what_cannot_be_applied_is_an_error(tmp_path: Path) -> None:
         plan_apply(emptied.decisions, emptied.protocol)
 
 
+def test_terms_differing_only_in_punctuation_are_different_terms(
+    tmp_path: Path,
+) -> None:
+    """Removing ``C#`` leaves ``C++``; case, spacing and hyphens do not count."""
+    reviewed = Reviewed(
+        tmp_path,
+        [
+            suggestion("add_terms", "setting", ["C++", "C#", "Call-Center", "café"]),
+            suggestion("remove_terms", "setting", ["C#", "CONTACT  center"]),
+        ],
+    )
+    reviewed.decide(S1="accepted", S2="accepted")
+    plan = plan_apply(reviewed.decisions, reviewed.protocol)
+    (change,) = plan.changes
+    assert change.added == ["C++", "C#", "café"]
+    assert change.removed == ["C#", "contact center"]
+    assert change.after == ["call center", "customer service center", "C++", "café"]
+    assert plan.notes == ["S1: 'Call-Center' is already in block 'setting': left out"]
+
+
+def test_the_decisions_must_be_those_previewed(tmp_path: Path) -> None:
+    """A decision changed after the plan was made stops it; a note does not."""
+    reviewed = Reviewed(tmp_path)
+    reviewed.decide(S1="accepted")
+    plan = plan_apply(reviewed.decisions, reviewed.protocol)
+    before = reviewed.protocol.read_text("utf-8")
+    reviewed.decide(S1=["call centre"])
+    with pytest.raises(ApplyError, match="decisions in .* changed since the preview"):
+        apply_plan(plan)
+    assert reviewed.protocol.read_text("utf-8") == before
+    assert load_decisions(reviewed.decisions).entries["S1"].decision == "partial"
+    plan = plan_apply(reviewed.decisions, reviewed.protocol)
+    file = load_decisions(reviewed.decisions)
+    file.decide("S1", "accepted", accepted_terms=["call centre"], note="added later")
+    file.save()
+    apply_plan(plan, now=LATER)
+    file = load_decisions(reviewed.decisions)
+    assert file.entries["S1"].note == "added later" and file.applied is not None
+
+
+def test_the_protocol_is_put_back_if_the_decisions_cannot_be_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed last step leaves the protocol as it was, and can be retried."""
+    reviewed = Reviewed(tmp_path)
+    reviewed.decide(S1="accepted")
+    before = reviewed.protocol.read_text("utf-8")
+    plan = plan_apply(reviewed.decisions, reviewed.protocol)
+
+    def full_disk(self: Any) -> None:
+        raise OSError("No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("papervisor.searchreview.decisions.DecisionsFile.save", full_disk)
+        with pytest.raises(ApplyError, match="put back as it was"):
+            apply_plan(plan)
+    assert reviewed.protocol.read_text("utf-8") == before
+    assert load_decisions(reviewed.decisions).applied is None
+    apply_plan(plan_apply(reviewed.decisions, reviewed.protocol), now=LATER)
+    assert load_protocol(reviewed.protocol).version == "1.1"
+
+
+def test_two_confirmations_of_one_plan_apply_it_once(tmp_path: Path) -> None:
+    """The second writer finds the decisions applied and writes nothing."""
+    reviewed = Reviewed(tmp_path)
+    reviewed.decide(S1="accepted")
+    first = plan_apply(reviewed.decisions, reviewed.protocol)
+    second = plan_apply(reviewed.decisions, reviewed.protocol, version="9.9")
+    apply_plan(first, now=LATER)
+    after = reviewed.protocol.read_text("utf-8")
+    with pytest.raises(ApplyError, match="changed since the preview"):
+        apply_plan(second)
+    assert reviewed.protocol.read_text("utf-8") == after
+    assert load_decisions(reviewed.decisions).applied["version"] == "1.1"  # type: ignore[index]
+
+
 def _setting_terms() -> "tuple[str, ...]":
     """The example protocol's 'setting' block."""
     return load_protocol(EXAMPLE).blocks["setting"]

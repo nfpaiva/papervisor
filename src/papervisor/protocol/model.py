@@ -17,6 +17,16 @@ FORMAT_PROTOCOL = "protocol"
 FORMAT_LEGACY = "legacy_search_queries"
 
 
+def term_key(term: str) -> str:
+    """A search term reduced to tell whether two are the same term.
+
+    Case, spacing and hyphens are ignored (``Call-Center`` is ``call
+    center``: the sources match them alike). Other punctuation and accents
+    are kept, since ``C++`` and ``C#`` are different terms.
+    """
+    return " ".join(str(term).replace("-", " ").split()).casefold()
+
+
 @dataclass(frozen=True)
 class Seed:
     """A known publication, given by a DOI or a title (and maybe a year).
