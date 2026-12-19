@@ -24,6 +24,7 @@ requires-python = ">=3.12"
 dependencies = [
     "pandas>=2.0.0",
     "pyyaml>=6.0.0",
+    "ruamel.yaml>=0.18",  # writes protocol.yaml back with its comments (#61)
     "requests>=2.28.0",
     "urllib3>=1.26.0",
     "flask>=2.0.0",

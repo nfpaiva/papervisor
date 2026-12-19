@@ -8,6 +8,26 @@ _.common  # noqa: F821
 _.overview  # noqa: F821
 _.known_host  # noqa: F821
 
+# --- src/papervisor/webui/review_routes.py ---
+# Flask calls these through @app.route.
+_.reviews  # noqa: F821
+_.review  # noqa: F821
+_.review_save  # noqa: F821
+_.review_apply  # noqa: F821
+
+# Read by the templates (review.html, review_apply.html, reviews.html).
+_.count_notes  # noqa: F821
+_.choice  # noqa: F821
+_.queries  # noqa: F821
+_.heading  # noqa: F821
+_.before  # noqa: F821
+_.diff  # noqa: F821
+
+# --- src/papervisor/protocol/writer.py ---
+# ruamel.yaml reads these settings when it writes.
+_.width  # noqa: F821
+_.preserve_quotes  # noqa: F821
+
 # --- src/papervisor/webui/fulltext_routes.py ---
 # Flask calls these through @app.route.
 _.fulltext_pdf  # noqa: F821

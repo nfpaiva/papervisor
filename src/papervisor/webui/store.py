@@ -86,6 +86,15 @@ class ReviewStore:
         self._snapshot = Snapshot()
         self._reading = threading.Lock()
 
+    def reload_protocol(self) -> None:
+        """Read the protocol file again, after it was changed.
+
+        Raises:
+            ProtocolError: if the file is not a valid protocol as it is now;
+                the protocol read before stays in use.
+        """
+        self.protocol = load_protocol(self.protocol_path)
+
     @property
     def corpus_path(self) -> Path:
         """Where the corpus is."""

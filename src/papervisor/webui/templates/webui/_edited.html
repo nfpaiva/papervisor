@@ -1,0 +1,3 @@
+{% if edited.edited %}
+<div class="notice">{{ edited.edited }} of the {{ edited.run }} searches run so far (a query on a source) {{ "was" if edited.edited == 1 else "were" }} edited since {{ "its" if edited.edited == 1 else "their" }} last run: the corpus does not reflect the protocol as it is now. Run <code>papervisor search</code> and <code>papervisor dedupe</code> again.</div>
+{% endif %}

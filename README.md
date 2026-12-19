@@ -71,7 +71,11 @@ Terms in a block are OR-ed and the blocks of a query are AND-ed, written in each
 # Ask an LLM to review the search before you run it (--dry-run: print what would be sent, send nothing)
 papervisor protocol review --protocol path/to/protocol.yaml --out ~/reviews/my_review
 
-# After deciding each suggestion: the counts and a sentence for the methods section
+# Decide each suggestion in the browser (papervisor web, "Search review") or in the decisions file, then
+# see what the accepted terms change in the protocol; --yes writes it (--version sets the new version)
+papervisor protocol review-apply --decisions ~/reviews/my_review/reviews/search_review_2026-12-14.decisions.yaml --protocol path/to/protocol.yaml
+
+# The counts and a sentence for the methods section
 papervisor protocol review-summary --decisions ~/reviews/my_review/reviews/search_review_2026-12-14.decisions.yaml
 ```
 
@@ -86,7 +90,10 @@ The model reviews the protocol the way an information specialist would, under th
 Each suggestion comes with a reason and, where possible, the exact YAML change. **Nothing in the protocol changes on its own.**
 
 - **What is sent:** the protocol's title, `research_questions`, blocks, queries and filters, and the exact query each source receives. If `seed_check.json` is in `--out`, the papers no search found are sent too (title, abstract and the seed check's reasons; `--no-missed` leaves them out). No corpus record or full text is sent.
-- **What comes back:** `reviews/search_review_{date}.md`, the report, and beside it `….decisions.yaml`, which lists every suggestion (S1, S2...) as `pending`. Mark each one `accepted` or `rejected`, edit the protocol yourself, and raise its `version`.
+- **What comes back:** `reviews/search_review_{date}.md`, the report, and beside it `….decisions.yaml`, which lists every suggestion (S1, S2...) as `pending`.
+- **Deciding:** in the browser (see [the search review page](#the-search-review-page)) or in the decisions file. Set each `decision` to `accepted` or `rejected`, with a `note` if you like. To take only some of a suggestion's terms, set it to `partial` and each term under `terms` to `accepted` or `rejected`. A suggestion that does not add or remove terms (say, a new query) is yours to make by hand; `applied_change` can record what you changed. Decisions files written before `partial` existed still load.
+- **Applying:** `protocol review-apply` shows the change first: each block's terms added and removed, the new version (the last number plus one, or `--version`) and the file's diff. With `--yes` it writes `protocol.yaml`, keeping its comments and key order, keeps the file as it was in the review's run folder (`protocol_before_apply.yaml`) and marks the decisions as applied. It refuses when the protocol's version or blocks changed since the review was made, and says what changed. Nothing is searched: run `papervisor search` and `dedupe` again afterwards.
+- **`review-summary`** counts the suggestions accepted, partly accepted, rejected and pending, lists the changes made by hand, and says whether the decisions were applied.
 - **What is kept:** a `runs/{timestamp}/` folder (`kind: search_review`) with the model, the effort, the prompt version, the exact text sent and the raw answer. A rerun can give other suggestions, so this answer is the record.
 - **`--count`:** for each suggestion that adds terms to a block, OpenAlex is asked for counts only: how many more results each term brings to each query that uses the block, with the protocol's filters applied.
 - **Model and access:** Anthropic's Claude, `claude-opus-5-5` by default (`--model`, `--effort`). Install the `llm` extra and sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`. Each review is a paid API call; `--dry-run` shows exactly what it would send first. If Claude declines a request, the API retries it on a fallback model.
@@ -297,6 +304,16 @@ One server shows one review, read from `corpus.jsonl` in `--out`; nothing about 
 - **Deciding:** include, exclude or borderline, with an optional criterion (chosen from the protocol's `criteria` when it has them) and reason, at title/abstract, or at full text once the record has its full text (`fulltext_path`). By default the next record to screen opens after each decision.
 
 A decision made here goes through the same path as `import-decisions`: it is checked, kept in `screening_history` (source `web`), marked `human_override` with `--reviewer` as `screened_by`, and `prisma.json` is recomputed. Commands run while the server is up show at once. Commands that write the corpus and the web UI take turns through a lock file (`.corpus.lock`), so neither loses the other's changes. The server listens on this computer only, unless `--host` says otherwise. It also answers only requests addressed to this computer (`localhost`, `127.0.0.1`), to `--host`, or to names given with `--allow-host`, so a web page cannot reach it under another name (DNS rebinding).
+
+##### The search review page
+
+"Search review" lists the reviews in `reviews/`, newest first, each with its decisions counted and whether it was applied. A review opens as one card per suggestion: its PRESS heading, priority, reason and proposed change.
+
+- **Per term:** a suggestion that adds or removes terms has a checkbox per term, with the extra results each term would bring per query when the review was run with `--count`. Tick the terms to take and choose "Accept the ticked terms": all of them is accepted, some is partly accepted. Other suggestions have accept and reject, and a box for what you changed by hand.
+- **Save decisions** writes the decisions file only, so you can decide over several sittings. The protocol is not touched.
+- **Preview:** each block before and after, the new version number (you can change it), the suggestions still pending and the file's diff. Nothing is written until you confirm there.
+- **Write the protocol** does what `protocol review-apply --yes` does, through the same code. The page then says the review was applied, and that the searches were edited since their last run.
+
 
 #### Migrating a project of the older web UI
 
