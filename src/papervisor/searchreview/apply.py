@@ -18,7 +18,6 @@ Nothing is searched: the queries then differ from their last run, until
 import difflib
 import hashlib
 import json
-import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,6 +26,8 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from ..dedupe.corpus import atomic_write
 from ..protocol.loader import _term_problem
 from ..locking import file_lock
+from ..protocol.changelog import append_change, new_change
+from ..protocol.edit import next_version
 from ..protocol.model import Protocol, term_key
 from ..protocol.validation import ProtocolError
 from ..protocol.writer import ProtocolFile, ProtocolFileError
@@ -36,11 +37,11 @@ from .decisions import (
     DecisionsError,
     DecisionsFile,
     load_decisions,
+    review_name,
 )
 from .schema import ADD_TERMS, OTHER, Suggestion
 
 PROTOCOL_COPY = "protocol_before_apply.yaml"
-_LAST_NUMBER = re.compile(r"(\d+)(?!.*\d)")
 
 
 class ApplyError(ValueError):
@@ -118,20 +119,6 @@ class Applied:
     version: str
     copy: Path
     decisions: Path
-
-
-def next_version(version: str) -> str:
-    """The version after ``version``: its last number plus one.
-
-    ``1.0`` gives ``1.1``, ``0.9`` gives ``0.10``, ``v2`` gives ``v3``; a
-    version without a number gets ``.1``.
-    """
-    found = _LAST_NUMBER.search(version)
-    if found is None:
-        return f"{version}.1"
-    return (
-        version[: found.start()] + str(int(found.group(1)) + 1) + version[found.end() :]
-    )
 
 
 def plan_apply(
@@ -255,12 +242,34 @@ def _apply_locked(plan: ApplyPlan, now: datetime) -> Applied:
             f"the decisions could not be marked as applied ({exc}); the protocol "
             "was put back as it was"
         ) from exc
+    _log(plan, decisions, now)
     return Applied(
         protocol_path=path,
         version=plan.to_version,
         copy=copy,
         decisions=decisions.path,
     )
+
+
+def _log(plan: ApplyPlan, decisions: DecisionsFile, now: datetime) -> None:
+    """Add the new version to the protocol's change log in the review folder."""
+    lines = []
+    for change in plan.changes:
+        parts = [f"added {', '.join(change.added)}"] if change.added else []
+        parts += [f"removed {', '.join(change.removed)}"] if change.removed else []
+        lines.append(f"block '{change.block}': {'; '.join(parts)}")
+    reason = f"accepted suggestions of {review_name(decisions.path)}"
+    entry = new_change(
+        plan.to_version, plan.from_version, reason, lines, "protocol review-apply", now
+    )
+    try:
+        append_change(decisions.run_dir.parent.parent, entry)
+    except (OSError, ValueError) as exc:
+        raise ApplyError(
+            f"the protocol was written as version {plan.to_version} and the "
+            f"decisions marked as applied, but the change log could not be "
+            f"written: {exc}"
+        ) from exc
 
 
 def _put_back(path: Path, text: str) -> None:

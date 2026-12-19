@@ -11,6 +11,7 @@ import yaml
 
 from papervisor.cli import main
 from papervisor.llm import LLMRequest, LLMResponse
+from papervisor.protocol.changelog import read_changes
 from papervisor.protocol import load_protocol
 from papervisor.searchreview import (
     ApplyError,
@@ -432,6 +433,14 @@ def test_applying_writes_the_protocol_a_copy_and_the_decisions(
         },
     }
     assert summarize(reviewed.decisions).applied == file.applied
+    (logged,) = read_changes(reviewed.out)  # the protocol's change log (#63)
+    assert (logged.from_version, logged.version) == ("1.0", "2.0")
+    assert logged.by == "protocol review-apply"
+    assert logged.reason == "accepted suggestions of search_review_2026-12-14"
+    assert logged.changes == [
+        "block 'setting': added call centre",
+        "block 'ai_methods': removed optimization",
+    ]
     with pytest.raises(ApplyError, match="already applied on 2026-12-15"):
         plan_apply(reviewed.decisions, reviewed.protocol)
 

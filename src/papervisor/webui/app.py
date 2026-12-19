@@ -17,6 +17,8 @@ record page only once the person has decided at that stage, so it cannot
 sway the decision; ``show_llm`` shows it at once.
 - ``/fulltext/...``: getting and serving full texts (see
   :mod:`.fulltext_routes`).
+- ``/protocol``: edit the protocol, with a preview before anything is
+  written (see :mod:`.protocol_routes`);
 - ``/reviews``, ``/review``: the search reviews, to decide their suggestions
   and apply them to the protocol (see :mod:`.review_routes`).
 
@@ -55,6 +57,7 @@ from ..fulltext.files import resolve_inside
 from ..fulltext.runner import Retriever
 from .forms import form_token, require_token
 from .fulltext_routes import register_fulltext_routes
+from .protocol_routes import CountFactory, register_protocol_routes
 from .review_routes import register_review_routes
 from .store import (
     FILTERS,
@@ -89,6 +92,7 @@ def create_app(
     allowed_hosts: Iterable[str] = (),
     retriever: Optional[Retriever] = None,
     show_llm: bool = False,
+    count_factory: Optional[CountFactory] = None,
 ) -> Flask:
     """Build the Flask app serving ``store``'s review.
 
@@ -96,6 +100,8 @@ def create_app(
     served. ``retriever`` gets full texts (by default with the environment's
     API keys and contact address, as ``papervisor fulltext``). ``show_llm``
     shows the LLM's answers before the person decides (not blind).
+    ``count_factory`` gives the function the protocol page counts a term
+    with (by default on OpenAlex, as ``protocol count-terms``).
     """
     hosts = LOCAL_HOSTS | {_hostname(h) for h in allowed_hosts} - ANY_ADDRESS
     app = Flask(__name__)
@@ -111,6 +117,7 @@ def create_app(
     )
 
     register_review_routes(app, store)
+    register_protocol_routes(app, store, count_factory)
 
     @app.before_request
     def known_host() -> None:

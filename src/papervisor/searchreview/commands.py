@@ -8,7 +8,7 @@ from typing import Any, Optional
 from ..llm import DEFAULT_EFFORT, DEFAULT_MODEL, EFFORTS, ClaudeClient, LLMClient
 from ..progress import add_quiet_argument, stderr_progress
 from ..protocol.loader import load_protocol
-from .counts import CountFn, openalex_count
+from .counts import CountFn, count_block_terms, openalex_count
 from .apply import ApplyError, ApplyPlan, apply_plan, plan_apply
 from .decisions import DecisionsError, DecisionSummary, summarize
 from .runner import ReviewResult, ReviewSettings, build_request, run_search_review
@@ -72,6 +72,17 @@ def register_review_parsers(commands: Any, protocol_help: str) -> None:
         action="store_true",
         help="Write the change; without it the change is only shown",
     )
+    counts = commands.add_parser(
+        "count-terms",
+        help="Count each term of a block on OpenAlex, on its own (sends the terms)",
+    )
+    counts.add_argument("--protocol", required=True, help=protocol_help)
+    counts.add_argument(
+        "--block",
+        action="append",
+        help="Only this block (repeat for several; default: every block)",
+    )
+    add_quiet_argument(counts)
     summary = commands.add_parser(
         "review-summary",
         help="Count the decisions on a search review's suggestions",
@@ -115,6 +126,26 @@ def run_review_summary_command(args: argparse.Namespace) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     _print_summary(summary)
+    return 0
+
+
+def run_count_terms_command(args: argparse.Namespace) -> int:
+    """Run ``protocol count-terms``; return the exit code."""
+    try:
+        protocol = load_protocol(args.protocol)
+        count = openalex_count()
+        for block in args.block or list(protocol.blocks):
+            rows = count_block_terms(
+                protocol, block, count, progress=stderr_progress(args.quiet)
+            )
+            print(f"{block}:")
+            for row in rows:
+                answer = f"failed: {row.error}" if row.error else f"{row.results:,}"
+                print(f"  {row.term}: {answer}")
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print("Each term alone on OpenAlex, under the protocol's years and language.")
     return 0
 
 

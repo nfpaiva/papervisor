@@ -8,6 +8,15 @@ _.common  # noqa: F821
 _.overview  # noqa: F821
 _.known_host  # noqa: F821
 
+# --- src/papervisor/webui/protocol_routes.py ---
+# Flask calls these through @app.route; the templates read the rest.
+_.protocol_page  # noqa: F821
+_.protocol_preview  # noqa: F821
+_.protocol_save  # noqa: F821
+_.protocol_queries  # noqa: F821
+_.protocol_count  # noqa: F821
+_.used_by  # noqa: F821
+
 # --- src/papervisor/webui/review_routes.py ---
 # Flask calls these through @app.route.
 _.reviews  # noqa: F821

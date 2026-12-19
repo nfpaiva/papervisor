@@ -1,0 +1,169 @@
+{% extends "webui/base.html" %}
+{% block title %}Protocol{% endblock %}
+{% macro told(section) %}{% if problems.get(section) %}<div class="notice exclude"><ul>{% for problem in problems[section] %}<li>{{ problem }}</li>{% endfor %}</ul></div>{% endif %}{% endmacro %}
+{% macro pairs(prefix, rows, code_hint) %}
+  <input type="hidden" name="{{ prefix }}_rows" value="{{ rows | length }}">
+  <table class="terms"><tbody>
+  {% for code, text in rows %}
+    <tr><td style="width:8rem"><input type="text" name="{{ prefix }}_code_{{ loop.index0 }}" value="{{ code }}" size="8" placeholder="{{ code_hint }}"></td>
+        <td><input type="text" name="{{ prefix }}_text_{{ loop.index0 }}" value="{{ text }}" style="width:100%"></td></tr>
+  {% endfor %}
+  </tbody></table>
+{% endmacro %}
+{% block content %}
+<h1>Protocol</h1>
+<p class="muted"><code>{{ protocol_path }}</code> · id <code>{{ protocol.id }}</code> · version {{ protocol.version }}. Edit below, then preview: nothing is written before you confirm. To remove a row, empty it.</p>
+{{ told("general") }}
+
+<form method="post" action="{{ url_for('protocol_preview') }}" id="protocol-form">
+  <input type="hidden" name="csrf_token" value="{{ token }}">
+  <input type="hidden" name="sha256" value="{{ state.sha256 }}">
+
+  <h2>Title</h2>
+  {{ told("title") }}
+  <input type="text" name="title" value="{{ state.title }}" style="width:100%">
+
+  <h2>Research questions</h2>
+  {{ told("questions") }}
+  <div class="card">{{ pairs("rq", state.questions, "RQ1") }}</div>
+
+  <h2>Criteria</h2>
+  {{ told("criteria") }}
+  <div class="card">
+    <p class="muted">A code and one sentence each. Changing a code or a sentence changes the <code>criteria_version</code>{% if under.version %} (now {{ under.version }}): {{ under.decisions }} decision{{ "" if under.decisions == 1 else "s" }} and {{ under.llm }} LLM answer{{ "" if under.llm == 1 else "s" }} were made under the current one, and keep it{% endif %}.</p>
+    <strong>Include</strong>
+    {{ pairs("ic", state.include, "IC1") }}
+    <strong>Exclude</strong>
+    {{ pairs("ec", state.exclude, "EC1") }}
+  </div>
+
+  <h2>Filters</h2>
+  {{ told("filters") }}
+  <div class="card">
+    <div class="row">Sources:
+      {% for source in supported %}<label><input type="checkbox" name="source" value="{{ source }}" {{ "checked" if source in state.sources }}> {{ source }}</label>{% endfor %}
+    </div>
+    <div class="row">
+      <label>Years from <input type="text" name="year_from" value="{{ state.year_from }}" size="6"></label>
+      <label>to <input type="text" name="year_to" value="{{ state.year_to }}" size="6"></label>
+      <label>Language <input type="text" name="language" value="{{ state.language }}" size="4" placeholder="en"></label>
+      <label>Results per query and source, at most <input type="text" name="max_results_per_query" value="{{ state.max_results }}" size="7" placeholder="1000"></label>
+    </div>
+  </div>
+
+  <h2>Blocks</h2>
+  {{ told("blocks") }}
+  <p class="muted">A block is a list of synonyms, one term per line; its terms are OR-ed. Write phrases plainly, without quotes.</p>
+  <input type="hidden" name="block_rows" value="{{ state.blocks | length }}">
+  {% for row in state.blocks %}
+  {% set i = loop.index0 %}
+  <div class="card" id="block-{{ row.orig }}">
+    {% if row.problems %}<div class="notice exclude"><ul>{% for problem in row.problems %}<li>{{ problem }}</li>{% endfor %}</ul></div>{% endif %}
+    <input type="hidden" name="block_orig_{{ i }}" value="{{ row.orig }}">
+    <div class="row">
+      <label>{{ "Block" if row.orig else "New block" }} <input type="text" name="block_name_{{ i }}" value="{{ row.name }}" size="24" placeholder="name"></label>
+      {% if row.orig %}
+        <span class="muted">{% set users = state.used_by(i) %}{% if users %}used by {{ users | join(", ") }}{% else %}used by no query{% endif %}</span>
+        <label><input type="checkbox" name="block_remove_{{ i }}" value="1" {{ "checked" if row.remove }}> remove</label>
+      {% endif %}
+    </div>
+    <textarea name="block_terms_{{ i }}" rows="{{ [row.terms.count('\n') + 2, 3] | max }}">{{ row.terms }}</textarea>
+    {% if row.orig %}
+      {% if counts.get(row.orig) %}
+      <table class="terms"><tbody>
+        {% for count in counts[row.orig] %}<tr><td>{{ count.term }}</td><td class="muted">{% if count.error %}failed: {{ count.error }}{% else %}{{ "{:,}".format(count.results) }} on OpenAlex{% endif %}</td></tr>{% endfor %}
+      </tbody></table>
+      {% endif %}
+      <div class="row">
+        <button type="submit" form="count-form" name="block" value="{{ row.orig }}">Count on OpenAlex</button>
+        <span class="muted">Sends this block's terms, as saved, to OpenAlex: one request per term, each term on its own under the protocol's years and language.</span>
+      </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  <h2>Queries</h2>
+  {{ told("queries") }}
+  <p class="muted">A query ANDs the blocks ticked. A raw query gives each source its exact string instead.</p>
+  <input type="hidden" name="query_rows" value="{{ state.queries | length }}">
+  {% for row in state.queries %}
+  {% set i = loop.index0 %}
+  <div class="card">
+    {% if row.problems %}<div class="notice exclude"><ul>{% for problem in row.problems %}<li>{{ problem }}</li>{% endfor %}</ul></div>{% endif %}
+    <input type="hidden" name="query_orig_{{ i }}" value="{{ row.orig }}">
+    <div class="row">
+      {% if row.orig %}<strong>{{ row.orig }}</strong>
+      {% else %}<label>New query <input type="text" name="query_id_{{ i }}" value="{{ row.id }}" size="8" placeholder="id"></label>{% endif %}
+      <label>Title <input type="text" name="query_title_{{ i }}" value="{{ row.title }}" size="40"></label>
+      {% if row.orig %}<label><input type="checkbox" name="query_remove_{{ i }}" value="1" {{ "checked" if row.remove }}> remove</label>{% endif %}
+    </div>
+    <div class="row">Blocks:
+      {% for block in state.blocks %}{% if block.name %}<label><input type="checkbox" name="query_blocks_{{ i }}" value="{{ loop.index0 }}" {{ "checked" if loop.index0 in row.blocks }}> {{ block.name }}</label>{% endif %}{% endfor %}
+    </div>
+    <div class="row">
+      <label>Research questions <input type="text" name="query_rq_{{ i }}" value="{{ row.rq }}" size="14" placeholder="RQ1, RQ2"></label>
+      <label>At most <input type="text" name="query_max_{{ i }}" value="{{ row.max_results }}" size="7"> records</label>
+      <label>Publish or Perish export <input type="text" name="query_pop_{{ i }}" value="{{ row.pop_csv }}" size="18"></label>
+    </div>
+    <details {{ "open" if row.raw.values() | select | list }}>
+      <summary class="muted">Raw query: one exact string per source, instead of blocks</summary>
+      {% for source in supported %}
+      <div class="row"><label style="width:10rem">{{ source }}</label><input type="text" name="query_raw_{{ i }}__{{ source }}" value="{{ row.raw.get(source, '') }}" style="flex:1"></div>
+      {% endfor %}
+    </details>
+  </div>
+  {% endfor %}
+
+  <h2>The query each source receives</h2>
+  <div id="generated">{% include "webui/_queries.html" %}</div>
+
+  <h2>Seeds and validation papers</h2>
+  {{ told("seeds") }}
+  <div class="card">
+    <p class="muted">One paper per line: a DOI, a title, or <code>DOI | title | year</code> with any of the three left out.</p>
+    <label>Seeds, to snowball from<textarea name="seeds" rows="{{ [state.seeds.count('\n') + 2, 3] | max }}">{{ state.seeds }}</textarea></label>
+    <label>Validation papers, known before searching (for the seed check)<textarea name="validation" rows="{{ [state.validation.count('\n') + 2, 3] | max }}">{{ state.validation }}</textarea></label>
+  </div>
+
+  <div class="card">
+    <button type="submit" class="include">Preview the change</button>
+    <span class="muted">Shows what would change in the file. Nothing is written before you confirm.</span>
+  </div>
+</form>
+<form method="post" action="{{ url_for('protocol_count') }}" id="count-form">
+  <input type="hidden" name="csrf_token" value="{{ token }}">
+</form>
+
+<h2>Change log</h2>
+{% if changes %}
+<table>
+  <thead><tr><th>Version</th><th>When</th><th>Why</th><th>What changed</th></tr></thead>
+  <tbody>
+  {% for change in changes %}
+    <tr><td>{{ change.from_version }} → {{ change.version }}</td><td class="muted">{{ change.at }}<br>{{ change.by }}</td><td>{{ change.reason }}</td><td>{% for line in change.changes %}<div>{{ line }}</div>{% endfor %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No version has been logged yet. A change to the search gets a new version and a line here (<code>protocol_changes.yaml</code> in the review folder).</p>
+{% endif %}
+
+<script>
+  // While the form is edited, show the query each source would receive.
+  (function () {
+    var form = document.getElementById("protocol-form");
+    var box = document.getElementById("generated");
+    var timer = null;
+    function refresh() {
+      fetch("{{ url_for('protocol_queries') }}", {method: "POST", body: new FormData(form)})
+        .then(function (response) { return response.ok ? response.text() : null; })
+        .then(function (html) { if (html !== null) { box.innerHTML = html; } })
+        .catch(function () {});
+    }
+    form.addEventListener("input", function () {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 500);
+    });
+  })();
+</script>
+{% endblock %}

@@ -13,7 +13,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from ..progress import COUNT, ProgressFn, emit
 from ..protocol.loader import _term_problem
-from ..protocol.model import OPENALEX, Protocol, term_key
+from ..protocol.model import OPENALEX, Composition, Protocol, term_key
 from ..protocol.queries import SourceQuery, build_source_queries
 from ..search.base import SearchContext
 from ..search.http import SearchError, env_secrets, redact
@@ -94,6 +94,62 @@ def count_terms(
         for s in suggestions
         if s.action == ADD_TERMS and s.terms
     }
+
+
+@dataclass
+class BlockTermCount:
+    """One term of a block, alone, on OpenAlex: its results, or why not."""
+
+    term: str
+    results: Optional[int] = None
+    error: str = ""
+
+
+def count_block_terms(
+    protocol: Protocol,
+    block: str,
+    count: CountFn,
+    env: Optional[Mapping[str, str]] = None,
+    progress: Optional[ProgressFn] = None,
+) -> List[BlockTermCount]:
+    """How many results each term of ``block`` has on OpenAlex, on its own.
+
+    Each term is searched alone, under the protocol's year range and
+    language: what the term would bring by itself, before any other block
+    narrows it. One request per term; ``progress`` is told of each.
+
+    Raises:
+        ValueError: if the protocol has no such block.
+    """
+    if block not in protocol.blocks:
+        raise ValueError(f"the protocol has no block {block!r}")
+    secrets = env_secrets(dict(env or os.environ))
+    counts = []
+    for number, term in enumerate(protocol.blocks[block], start=1):
+        alone = replace(
+            protocol,
+            sources=(OPENALEX,),
+            blocks={block: (term,)},
+            queries={"term": Composition(id="term", blocks=(block,))},
+        )
+        (query,) = build_source_queries(alone)
+        row = BlockTermCount(term)
+        try:
+            row.results = count(query)
+        except (SearchError, ValueError, OSError) as exc:
+            row.error = redact(f"{type(exc).__name__}: {exc}", secrets)
+        answer = f"failed: {row.error}" if row.error else f"{row.results} results"
+        emit(
+            progress,
+            COUNT,
+            f"  count {number}: {term!r} alone ... {answer}",
+            number=number,
+            term=term,
+            results=row.results,
+            error=row.error or None,
+        )
+        counts.append(row)
+    return counts
 
 
 class _Counter:
