@@ -11,7 +11,8 @@ search, the records are checked against the query's blocks:
   ignored), from the start of a word: "call center" is in "call centers",
   "routing" is not in "rerouting". This is looser than the seed check's
   whole words, so that a plural is not reported as a missing term. A block
-  that lists both spellings of a word matches either.
+  that lists both spellings of a word matches either. The title and the
+  abstract are searched apart, so a phrase is not found half in each.
 - records that do not match and have **no abstract** are counted apart: a
   term can be in an abstract the source did not return.
 - the match is **low** when fewer than half of the records that could be
@@ -96,11 +97,15 @@ def match_terms(
     }
     match = TermMatch(blocks={name: 0 for name in blocks})
     for record in records:
-        text = " " + normalize_title(f"{record.title or ''} {record.abstract or ''}")
+        # Each field apart: a phrase must not match across the two.
+        texts = [
+            " " + normalize_title(text or "")
+            for text in (record.title, record.abstract)
+        ]
         found = [
             name
             for name, terms in wanted.items()
-            if any(term in text for term in terms)
+            if any(term in text for term in terms for text in texts)
         ]
         for name in found:
             match.blocks[name] += 1

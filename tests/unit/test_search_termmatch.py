@@ -104,6 +104,17 @@ def test_a_plural_matches_and_a_longer_word_does_not() -> None:
     assert (match.matched, match.blocks) == (1, {"centre": 2, "routing": 1})
 
 
+def test_a_phrase_is_not_matched_across_title_and_abstract() -> None:
+    """Half in the title and half in the abstract is not the phrase."""
+    split = Record(title="Analysis of behavioral", abstract="Pairing occurs elsewhere.")
+    match = match_terms(PAIRING, [split])
+    assert match is not None and match.matched == 0
+    blocks = {"centre": ["call center"], "routing": ["routing"]}
+    apart = Record(title="Call center operations", abstract="We study routing.")
+    match = match_terms(blocks, [apart])  # different blocks, different fields
+    assert match is not None and match.matched == 1
+
+
 def test_a_raw_query_is_not_checked() -> None:
     """No blocks, nothing to check against."""
     assert match_terms({}, records(0, 50)) is None
