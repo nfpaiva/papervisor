@@ -352,6 +352,39 @@ def test_progress_reports_retries(tmp_path: Path) -> None:
     assert retries[0].data == {"source": "openalex", "problem": "HTTP 429", "wait": 7.0}
 
 
+def test_the_retry_hook_lasts_only_for_the_run(tmp_path: Path) -> None:
+    """A connector used again later gets back the hook it had, also on Ctrl-C."""
+    connector = RetryingConnector("openalex")
+    connector.client.on_retry = earlier = lambda problem, wait: None
+    connectors = {"openalex": connector}
+    run(tmp_path, connectors, sources=["openalex"], progress=lambda event: None)
+    assert connector.client.on_retry is earlier
+
+    def interrupt(event: ProgressEvent) -> None:
+        if event.kind == "retry":
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run(tmp_path, connectors, sources=["openalex"], progress=interrupt)
+    assert connector.client.on_retry is earlier
+
+
+def test_an_interrupt_while_writing_run_json_leaves_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """run.json is written whole or not at all, so dedupe can skip the run."""
+
+    def interrupted(*args: Any, **kwargs: Any) -> None:
+        args[1].write('{"run_id": ')
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("papervisor.search.runner.json.dump", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        run(tmp_path, {"openalex": FakeConnector("openalex")}, sources=["openalex"])
+    (run_dir,) = (tmp_path / "out" / "runs").iterdir()
+    assert not list(run_dir.glob("run.json*"))
+
+
 def search_argv(tmp_path: Path) -> List[str]:
     """The arguments of a search of the test protocol into tmp_path/out."""
     protocol_path = write_protocol(tmp_path)

@@ -18,7 +18,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from .. import __version__
 from ..progress import (
@@ -106,7 +106,7 @@ def run_search(
     run_id, run_dir = new_run_dir(Path(out_dir), started)
     queries = build_source_queries(protocol, sources)
     environment = dict(os.environ if env is None else env)
-    connector_for = _one_per_source(connector_for, progress)
+    connectors = _Connectors(connector_for, progress)
     emit(
         progress,
         RUN_STARTED,
@@ -115,14 +115,17 @@ def run_search(
         run_dir=str(run_dir),
         total=len(queries),
     )
-    job = _Job(protocol, protocol_path, run_dir, run_id, connector_for, environment)
+    job = _Job(protocol, protocol_path, run_dir, run_id, connectors.get, environment)
     outcomes = []
-    for number, query in enumerate(queries, start=1):
-        step = _Step(number, len(queries), progress)
-        step.started(query)
-        outcome = _run_query(query, job, step)
-        step.finished(outcome)
-        outcomes.append(outcome)
+    try:
+        for number, query in enumerate(queries, start=1):
+            step = _Step(number, len(queries), progress)
+            step.started(query)
+            outcome = _run_query(query, job, step)
+            step.finished(outcome)
+            outcomes.append(outcome)
+    finally:  # also when interrupted: a connector may outlive this run
+        connectors.release()
     _write_run_json(run_dir, run_id, started, metadata, outcomes)
     return RunResult(run_id=run_id, run_dir=run_dir, outcomes=outcomes)
 
@@ -204,48 +207,60 @@ class _Step:
         )
 
 
-def _one_per_source(
-    connector_for: ConnectorFactory, progress: Optional[ProgressFn] = None
-) -> ConnectorFactory:
-    """Reuse one connector per source, so rate limits hold across queries.
+class _Connectors:
+    """One connector per source for a run, so rate limits hold across queries.
 
-    Each connector's HTTP client reports its retries to ``progress``.
+    While the run lasts, each connector's HTTP client reports its retries to
+    the run's ``progress``. :meth:`release` gives every client back the hook
+    it had, so a connector used again later (another run, with or without
+    progress) does not keep reporting to this one.
     """
-    cache: Dict[str, Connector] = {}
 
-    def cached(source: str) -> Connector:
+    def __init__(
+        self, connector_for: ConnectorFactory, progress: Optional[ProgressFn]
+    ) -> None:
+        """Create connectors with ``connector_for``, as they are asked for."""
+        self.connector_for = connector_for
+        self.progress = progress
+        self.cache: Dict[str, Connector] = {}
+        self.hooked: List[Tuple[Any, Any]] = []
+
+    def get(self, source: str) -> Connector:
         """Return the run's connector for ``source``, creating it once."""
-        if source not in cache:
-            cache[source] = connector_for(source)
-            _report_retries(cache[source], source, progress)
-        return cache[source]
+        if source not in self.cache:
+            self.cache[source] = self.connector_for(source)
+            self._report_retries(self.cache[source], source)
+        return self.cache[source]
 
-    return cached
+    def release(self) -> None:
+        """Put back the retry hook each client had before the run."""
+        while self.hooked:
+            client, previous = self.hooked.pop()
+            client.on_retry = previous
 
+    def _report_retries(self, connector: Connector, source: str) -> None:
+        """Send the retries of ``connector``'s HTTP client to ``progress``.
 
-def _report_retries(
-    connector: Connector, source: str, progress: Optional[ProgressFn]
-) -> None:
-    """Send the retries of ``connector``'s HTTP client to ``progress``.
+        A connector without one (an import from a file) has nothing to retry.
+        """
+        client = getattr(connector, "client", None)
+        progress = self.progress
+        if progress is None or client is None or not hasattr(client, "on_retry"):
+            return
 
-    A connector without one (an import from a file) has nothing to retry.
-    """
-    client = getattr(connector, "client", None)
-    if progress is None or client is None or not hasattr(client, "on_retry"):
-        return
+        def retrying(problem: str, wait: float) -> None:
+            """Say what failed and how long the client waits."""
+            emit(
+                progress,
+                RETRY,
+                f"  {source}: {problem}, retrying in {wait:.0f} s",
+                source=source,
+                problem=problem,
+                wait=wait,
+            )
 
-    def retrying(problem: str, wait: float) -> None:
-        """Say what failed and how long the client waits."""
-        emit(
-            progress,
-            RETRY,
-            f"  {source}: {problem}, retrying in {wait:.0f} s",
-            source=source,
-            problem=problem,
-            wait=wait,
-        )
-
-    client.on_retry = retrying
+        self.hooked.append((client, client.on_retry))
+        client.on_retry = retrying
 
 
 def new_run_dir(out_dir: Path, started: datetime) -> "tuple[str, Path]":
@@ -338,9 +353,16 @@ def _write_run_json(
         **metadata,
         "counts": _counts(outcomes),
     }
-    with open(run_dir / "run.json", "w", encoding="utf-8") as handle:
-        json.dump(run, handle, indent=2, ensure_ascii=False)
-        handle.write("\n")
+    # Written whole or not at all: an interrupt while writing must not leave
+    # half a run.json, which would stop 'dedupe' instead of being skipped.
+    partial = run_dir / "run.json.tmp"
+    try:
+        with open(partial, "w", encoding="utf-8") as handle:
+            json.dump(run, handle, indent=2, ensure_ascii=False)
+            handle.write("\n")
+        os.replace(partial, run_dir / "run.json")
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def _counts(outcomes: List[QueryOutcome]) -> Dict[str, Any]:
