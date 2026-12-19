@@ -1,0 +1,50 @@
+{% extends "webui/base.html" %}
+{% block title %}Apply {{ name }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('review', name=name) }}">← Back to the suggestions</a></p>
+<h1>Preview: apply {{ name }} to the protocol</h1>
+<p class="muted">Nothing has been written yet. This is what would change in <code>{{ plan.protocol_path }}</code>.</p>
+
+{% for change in plan.changes %}
+<div class="card">
+  <h2 style="margin-top:0">Block <code>{{ change.block }}</code> <span class="muted">({{ change.suggestions | join(", ") }})</span></h2>
+  <table>
+    <thead><tr><th style="width:50%">Before ({{ change.before | length }} terms)</th><th>After ({{ change.after | length }} terms)</th></tr></thead>
+    <tbody><tr>
+      <td>{% for term in change.before %}<div class="{{ 'removed' if term in change.removed }}">{{ term }}</div>{% endfor %}</td>
+      <td>{% for term in change.after %}<div class="{{ 'added' if term in change.added }}">{{ "+ " if term in change.added }}{{ term }}</div>{% endfor %}</td>
+    </tr></tbody>
+  </table>
+</div>
+{% endfor %}
+
+{% if plan.notes %}
+<div class="notice">Left out:<ul>{% for note in plan.notes %}<li>{{ note }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% if plan.by_hand %}
+<div class="notice">Accepted, for you to change by hand (papervisor cannot apply them): {{ plan.by_hand | join(", ") }}.</div>
+{% endif %}
+{% if plan.pending %}
+<div class="notice">Still pending: {{ plan.pending | join(", ") }}. Once the protocol has changed, the terms of this review can no longer be applied to it; decide them first if you may want them.</div>
+{% endif %}
+
+<details class="card">
+  <summary>The change to the file, line by line</summary>
+  <pre>{{ plan.diff }}</pre>
+</details>
+
+<form method="post" action="{{ url_for('review_apply') }}" class="card">
+  <input type="hidden" name="csrf_token" value="{{ token }}">
+  <input type="hidden" name="name" value="{{ name }}">
+  <input type="hidden" name="plan" value="{{ plan.token }}">
+  <div class="row">
+    <label for="version">Protocol version: {{ plan.from_version }} →</label>
+    <input type="text" name="version" id="version" value="{{ plan.to_version }}" size="10" required>
+  </div>
+  <div class="row">
+    <button type="submit" class="include">Write the protocol</button>
+    <a href="{{ url_for('review', name=name) }}">Cancel</a>
+  </div>
+  <p class="muted">Writes the protocol (comments and key order are kept), keeps a copy of it as it was in the review's run folder, and marks the decisions as applied. Nothing is searched: run the searches again afterwards.</p>
+</form>
+{% endblock %}

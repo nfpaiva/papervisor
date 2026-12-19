@@ -17,6 +17,8 @@ record page only once the person has decided at that stage, so it cannot
 sway the decision; ``show_llm`` shows it at once.
 - ``/fulltext/...``: getting and serving full texts (see
   :mod:`.fulltext_routes`).
+- ``/reviews``, ``/review``: the search reviews, to decide their suggestions
+  and apply them to the protocol (see :mod:`.review_routes`).
 
 Forms post a per-session token, so another
 web page cannot post one through the browser. Requests naming any host but
@@ -53,6 +55,7 @@ from ..fulltext.files import resolve_inside
 from ..fulltext.runner import Retriever
 from .forms import form_token, require_token
 from .fulltext_routes import register_fulltext_routes
+from .review_routes import register_review_routes
 from .store import (
     FILTERS,
     Decision,
@@ -106,6 +109,8 @@ def create_app(
         store,
         retriever or Retriever(store.out_dir, store.protocol.id, os.environ),
     )
+
+    register_review_routes(app, store)
 
     @app.before_request
     def known_host() -> None:

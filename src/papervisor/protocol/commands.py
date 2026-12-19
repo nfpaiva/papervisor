@@ -7,6 +7,7 @@ from typing import Any
 
 from ..searchreview.commands import (
     register_review_parsers,
+    run_review_apply_command,
     run_review_command,
     run_review_summary_command,
 )
@@ -53,6 +54,8 @@ def run_protocol_command(args: argparse.Namespace) -> int:
         return run_check_seeds_command(args)
     if args.protocol_command == "review":
         return run_review_command(args)
+    if args.protocol_command == "review-apply":
+        return run_review_apply_command(args)
     if args.protocol_command == "review-summary":
         return run_review_summary_command(args)
     try:

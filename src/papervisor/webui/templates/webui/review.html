@@ -1,0 +1,91 @@
+{% extends "webui/base.html" %}
+{% block title %}{{ name }}{% endblock %}
+{% block content %}
+{% set info = decisions.info %}
+{% set applied = decisions.applied %}
+<p><a href="{{ url_for('reviews') }}">← Search reviews</a></p>
+<h1>{{ name }}</h1>
+<p class="muted">{{ info.model }} reviewed protocol <code>{{ (info.protocol or {}).id }}</code> version {{ (info.protocol or {}).version }} on {{ info.date }} · run <code>{{ info.run }}</code> · {{ summary.total }} suggestion{{ "" if summary.total == 1 else "s" }}: {{ summary.accepted | length }} accepted, {{ summary.partial | length }} partly accepted, {{ summary.rejected | length }} rejected, {{ summary.pending | length }} pending</p>
+
+{% if applied %}
+<div class="notice">Applied on {{ applied.at }}: the protocol went from version {{ applied.from_version }} to {{ applied.version }}. The protocol as it was is kept in <code>{{ applied.protocol_copy }}</code>. The decisions on terms are final; notes, and suggestions you change by hand, can still be edited.</div>
+{% elif stale %}
+<div class="notice">The protocol changed since this review was made, so its terms can no longer be applied (you can still record decisions):
+  <ul>{% for reason in stale %}<li>{{ reason }}</li>{% endfor %}</ul>
+  Ask for a new review with <code>papervisor protocol review</code>, or make the changes by hand.</div>
+{% endif %}
+{% include "webui/_edited.html" %}
+{% if not decisions.suggestions %}
+<div class="notice">The review run <code>{{ info.run }}</code> is not in this folder's <code>runs/</code>, so the suggestions' reasons and terms cannot be shown, and nothing can be applied.</div>
+{% endif %}
+
+<form method="post" action="{{ url_for('review_save') }}">
+  <input type="hidden" name="csrf_token" value="{{ token }}">
+  <input type="hidden" name="name" value="{{ name }}">
+  {% for card in cards %}
+  {% set s = card.suggestion %}
+  {% set e = card.entry %}
+  {% set frozen = applied and card.can_apply %}
+  <div class="card" id="{{ s.id }}">
+    <h2 style="margin-top:0">{{ s.id }} · {{ s.target or e.change }}
+      {% if s.priority %}<span class="badge muted">{{ s.priority }}</span>{% endif %}
+      <span class="badge {{ {'accepted': 'include', 'partial': 'borderline', 'rejected': 'exclude'}.get(e.decision, 'muted') }}">{{ labels[e.decision] }}</span></h2>
+    {% if card.heading %}<p class="muted">{{ card.heading }}</p>{% endif %}
+    <p>{{ s.change or e.change }}</p>
+    {% if s.reason %}<p><span class="muted">Why:</span> {{ s.reason }}</p>{% endif %}
+    {% if s.yaml_edit %}<p><span class="muted">YAML:</span> <code>{{ s.yaml_edit }}</code></p>{% endif %}
+
+    {% if card.can_apply %}
+    <p>{{ "Add to" if s.action == "add_terms" else "Remove from" }} block <code>{{ s.block }}</code> the terms you tick:</p>
+    {% set queries = card.queries %}
+    <table class="terms">
+      <thead><tr><th>Take</th><th>Term</th>{% for query_id in queries %}<th>{{ query_id }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for row in card.terms %}
+        <tr>
+          <td><input type="checkbox" name="term-{{ s.id }}" value="{{ row.term }}" id="term-{{ s.id }}-{{ loop.index }}" {{ "checked" if row.taken }} {{ "disabled" if frozen }}></td>
+          <td><label for="term-{{ s.id }}-{{ loop.index }}">{{ row.term }}</label>
+            {% if row.in_block and not applied %}<span class="muted">({{ "already in the block" if s.action == "add_terms" else "not in the block" }})</span>{% endif %}</td>
+          {% for query_id in queries %}
+            {% set c = row.counts.get(query_id) %}
+            <td>{% if not c %}<span class="muted">not counted</span>{% elif c.extra is none %}?{% else %}<strong>{{ "+%d" | format(c.extra) }}</strong> <span class="muted">{{ c.base }} → {{ c.with_term }}</span>{% endif %}</td>
+          {% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if queries %}<p class="muted">Per query: the extra results the term would bring on OpenAlex, then the count now → with the term.</p>{% endif %}
+    {% for note in card.count_notes %}<p class="muted">{{ note }}</p>{% endfor %}
+    {% else %}
+    <p class="muted">papervisor cannot apply this suggestion: if you accept it, change <code>protocol.yaml</code> yourself.</p>
+    {% endif %}
+
+    <div class="row">
+      {% for value, label in [("pending", "Not decided"), ("accepted", "Accept the ticked terms" if card.can_apply else "Accept"), ("rejected", "Reject")] %}
+        <label><input type="radio" name="decision-{{ s.id }}" value="{{ value }}" {{ "checked" if card.choice == value }} {{ "disabled" if frozen }}> {{ label }}</label>
+      {% endfor %}
+    </div>
+    <div class="row">
+      <label for="note-{{ s.id }}" class="muted">Note</label>
+      <input type="text" name="note-{{ s.id }}" id="note-{{ s.id }}" value="{{ e.note }}" size="70" placeholder="Why (optional)">
+    </div>
+    {% if not card.can_apply %}
+    <div class="row">
+      <label for="change-{{ s.id }}" class="muted">What you changed</label>
+      <input type="text" name="change-{{ s.id }}" id="change-{{ s.id }}" value="{{ e.applied_change }}" size="70" placeholder="If accepted: the change you made to protocol.yaml by hand (optional)">
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  <div class="card">
+    <div class="row">
+      <button type="submit" name="then" value="save">Save decisions</button>
+      {% if not applied and not stale and decisions.suggestions %}
+      <button type="submit" name="then" value="preview" class="include">Save, then preview the change to the protocol</button>
+      {% endif %}
+    </div>
+    <p class="muted">Saving writes <code>reviews/{{ name }}.decisions.yaml</code> only. The protocol changes only after you have seen the preview and confirmed it there.</p>
+  </div>
+</form>
+{% endblock %}

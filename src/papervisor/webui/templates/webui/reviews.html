@@ -1,0 +1,36 @@
+{% extends "webui/base.html" %}
+{% block title %}Search review{% endblock %}
+{% block content %}
+<h1>Search review</h1>
+<p class="muted">An LLM's suggestions on the search strategy (<code>papervisor protocol review</code>), for you to decide. Protocol <code>{{ protocol.id }}</code>, version {{ protocol.version }}.</p>
+{% include "webui/_edited.html" %}
+{% if not reviews %}
+<div class="card">
+  <p>No search review in <code>{{ out_dir }}/reviews</code> yet. Ask for one with:</p>
+  <pre>papervisor protocol review --protocol {{ protocol_path }} --out {{ out_dir }}</pre>
+  <p class="muted">Add <code>--dry-run</code> to see what would be sent first, and <code>--count</code> to count on OpenAlex what each suggested term would add. Each review is a paid API call.</p>
+</div>
+{% else %}
+<table>
+  <thead><tr><th>Review</th><th>Date</th><th>Model</th><th>Protocol version</th><th>Suggestions</th><th>Decided</th><th>Protocol</th></tr></thead>
+  <tbody>
+  {% for item in reviews %}
+    <tr>
+    {% if item.error %}
+      <td>{{ item.name }}</td><td colspan="6" class="exclude">{{ item.error }}</td>
+    {% else %}
+      {% set s = item.summary %}
+      <td><a href="{{ url_for('review', name=item.name) }}">{{ item.name }}</a></td>
+      <td>{{ item.decisions.info.date }}</td>
+      <td>{{ item.decisions.info.model }}</td>
+      <td>{{ (item.decisions.info.protocol or {}).version }}</td>
+      <td>{{ s.total }}</td>
+      <td>{{ s.accepted | length }} accepted, {{ s.partial | length }} partly, {{ s.rejected | length }} rejected, {{ s.pending | length }} pending</td>
+      <td>{% if s.applied %}applied: version {{ s.applied.from_version }} → {{ s.applied.version }}{% else %}<span class="muted">not applied</span>{% endif %}</td>
+    {% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

@@ -520,7 +520,9 @@ def test_cli_review_and_summary(
     summary = ["protocol", "review-summary", "--decisions", str(decisions)]
     assert run_cli(monkeypatch, *summary) == 0
     printed = capsys.readouterr().out
-    assert "2 suggestions: 1 accepted, 1 rejected, 0 pending." in printed
+    assert "2 suggestions: 1 accepted, 0 partly accepted, 1 rejected, 0 pending." in (
+        printed
+    )
     assert "1 of 2 suggestions were adopted." in printed
 
 

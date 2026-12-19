@@ -1,4 +1,4 @@
-"""``papervisor protocol review`` and ``review-summary``."""
+"""``papervisor protocol review``, ``review-apply`` and ``review-summary``."""
 
 import argparse
 import sys
@@ -9,7 +9,8 @@ from ..llm import DEFAULT_EFFORT, DEFAULT_MODEL, EFFORTS, ClaudeClient, LLMClien
 from ..progress import add_quiet_argument, stderr_progress
 from ..protocol.loader import load_protocol
 from .counts import CountFn, openalex_count
-from .decisions import DecisionsError, summarize
+from .apply import ApplyError, ApplyPlan, apply_plan, plan_apply
+from .decisions import DecisionsError, DecisionSummary, summarize
 from .runner import ReviewResult, ReviewSettings, build_request, run_search_review
 
 
@@ -19,7 +20,7 @@ def make_client() -> LLMClient:
 
 
 def register_review_parsers(commands: Any, protocol_help: str) -> None:
-    """Add ``review`` and ``review-summary`` to the ``protocol`` subcommands."""
+    """Add ``review``, ``review-apply`` and ``review-summary`` to ``protocol``."""
     review = commands.add_parser(
         "review",
         help="Ask an LLM to review the search strategy (PRESS); you decide",
@@ -53,6 +54,24 @@ def register_review_parsers(commands: Any, protocol_help: str) -> None:
         help="Print exactly what would be sent, and send nothing",
     )
     add_quiet_argument(review)
+    apply = commands.add_parser(
+        "review-apply",
+        help="Write a search review's accepted terms to the protocol (preview first)",
+    )
+    apply.add_argument(
+        "--decisions", required=True, help="A search_review_*.decisions.yaml file"
+    )
+    apply.add_argument("--protocol", required=True, help=protocol_help)
+    apply.add_argument(
+        "--version",
+        help="The protocol's new version (default: the current one's last "
+        "number plus one, 1.0 -> 1.1)",
+    )
+    apply.add_argument(
+        "--yes",
+        action="store_true",
+        help="Write the change; without it the change is only shown",
+    )
     summary = commands.add_parser(
         "review-summary",
         help="Count the decisions on a search review's suggestions",
@@ -95,15 +114,86 @@ def run_review_summary_command(args: argparse.Namespace) -> int:
     except DecisionsError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+    _print_summary(summary)
+    return 0
+
+
+def run_review_apply_command(args: argparse.Namespace) -> int:
+    """Run ``protocol review-apply``; return the exit code.
+
+    Shows the change to the protocol; writes it only with ``--yes``.
+    """
+    try:
+        plan = plan_apply(Path(args.decisions), Path(args.protocol), args.version)
+        _print_plan(plan)
+        if not args.yes:
+            print("\nNothing was written. Run again with --yes to apply.")
+            return 0
+        applied = apply_plan(plan)
+    except (ApplyError, DecisionsError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print(f"\nWrote {applied.protocol_path} (version {applied.version}).")
+    print(f"The protocol as it was: {applied.copy}")
+    print(f"Marked as applied in: {applied.decisions}")
+    print(
+        "The queries changed since their last run: run 'papervisor search' "
+        "again, then 'dedupe'."
+    )
+    return 0
+
+
+def _print_summary(summary: DecisionSummary) -> None:
+    """Print the counts, what is left to do and the methods sentence."""
     print(
         f"{summary.total} suggestions: {len(summary.accepted)} accepted, "
+        f"{len(summary.partial)} partly accepted, "
         f"{len(summary.rejected)} rejected, {len(summary.pending)} pending."
     )
+    if summary.partial:
+        print("Partly accepted: " + ", ".join(summary.partial))
     if summary.pending:
         print("Still to decide: " + ", ".join(summary.pending))
+    for suggestion_id, change in summary.by_hand.items():
+        print(f"Changed by hand for {suggestion_id}: {change}")
+    applied = summary.applied
+    if applied:
+        print(
+            f"Applied to the protocol on {applied.get('at')}: version "
+            f"{applied.get('from_version')} -> {applied.get('version')}."
+        )
+    elif summary.accepted or summary.partial:
+        print("Not applied to the protocol yet ('papervisor protocol review-apply').")
     print("")
     print(summary.sentence)
-    return 0
+
+
+def _print_plan(plan: ApplyPlan) -> None:
+    """Show what applying would change: blocks, version, notes and the diff."""
+    print(
+        f"Protocol {plan.protocol_path}: version {plan.from_version} -> "
+        f"{plan.to_version}"
+    )
+    for change in plan.changes:
+        terms = [f"+ {term}" for term in change.added]
+        terms += [f"- {term}" for term in change.removed]
+        print(f"  block {change.block} ({', '.join(change.suggestions)}):")
+        for term in terms:
+            print(f"    {term}")
+    for note in plan.notes:
+        print(f"  note: {note}")
+    if plan.by_hand:
+        print(
+            "  accepted, for you to change by hand (papervisor cannot apply "
+            "them): " + ", ".join(plan.by_hand)
+        )
+    if plan.pending:
+        print(
+            "  still pending: " + ", ".join(plan.pending) + ". Once the protocol "
+            "has changed, this review can no longer be applied to it."
+        )
+    print("")
+    print(plan.diff, end="")
 
 
 def _print_request(request: Any) -> None:
@@ -128,6 +218,9 @@ def _report(result: ReviewResult) -> int:
     )
     print(f"{len(suggestions)} suggestions ({by_priority}).")
     print(f"Report: {result.report}")
-    print(f"Decide each one in: {result.decisions}")
+    print(
+        "Decide each one in the browser ('papervisor web', Search review) or in: "
+        f"{result.decisions}"
+    )
     print(f"Run: {run_json}")
     return 0

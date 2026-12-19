@@ -19,7 +19,8 @@ def to_markdown(
         f"- Suggestions: {len(review.suggestions)}",
         "",
         "Suggestions only: nothing in the protocol changed. Decide each one in "
-        f"`{info['decisions']}`, edit the protocol yourself, and raise its version.",
+        f"the browser (`papervisor web`, Search review) or in `{info['decisions']}`, "
+        "then apply the accepted terms with `papervisor protocol review-apply`.",
         "",
         "## Overall",
         "",
