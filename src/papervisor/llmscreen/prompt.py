@@ -9,7 +9,7 @@ the review folder, and never a full text.
 """
 
 import json
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from ..protocol.model import Protocol
 
@@ -44,8 +44,13 @@ supports your answer.
 
 def system_prompt(protocol: Protocol) -> str:
     """The instruction, with the review's question and criteria."""
+    return "\n".join([INSTRUCTIONS, "", *review_context(protocol)])
+
+
+def review_context(protocol: Protocol) -> List[str]:
+    """The review's title, research questions and criteria, as lines."""
     criteria = protocol.criteria
-    lines = [INSTRUCTIONS, "", f"Review: {protocol.title or protocol.id}"]
+    lines = [f"Review: {protocol.title or protocol.id}"]
     if protocol.research_questions:
         lines += ["", "Research questions:"]
         lines += [
@@ -56,7 +61,7 @@ def system_prompt(protocol: Protocol) -> str:
         lines += [f"- {code}: {text}" for code, text in criteria.include.items()]
     lines += ["", "Exclusion criteria:"]
     lines += [f"- {code}: {text}" for code, text in criteria.exclude.items()]
-    return "\n".join(lines)
+    return lines
 
 
 def user_content(record: Dict[str, Any]) -> str:

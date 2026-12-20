@@ -49,7 +49,7 @@ def parse_answer(text: str, criteria: Criteria) -> Answer:
     decision = str(data.get("decision") or "").strip().lower()
     if decision not in DECISIONS:
         raise AnswerError(f"decision {decision!r} is not one of {', '.join(DECISIONS)}")
-    criterion = _code(str(data.get("criterion") or ""), criteria)
+    criterion = code_of(str(data.get("criterion") or ""), criteria)
     if decision == EXCLUDE and criterion not in criteria.exclude:
         given = data.get("criterion") or "none"
         raise AnswerError(
@@ -59,7 +59,7 @@ def parse_answer(text: str, criteria: Criteria) -> Answer:
     return Answer(decision, criterion, " ".join(str(data.get("reason") or "").split()))
 
 
-def _code(given: str, criteria: Criteria) -> Optional[str]:
+def code_of(given: str, criteria: Criteria) -> Optional[str]:
     """The protocol's code for ``given`` (case ignored), None when empty."""
     given = given.strip()
     if not given:
