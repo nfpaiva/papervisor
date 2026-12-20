@@ -9,6 +9,7 @@ from typing import Any, Callable, Dict, List
 from ..dedupe.corpus import (
     CORPUS_CSV,
     CORPUS_JSONL,
+    atomic_write,
     corpus_lock,
     read_jsonl,
     write_csv,
@@ -16,6 +17,7 @@ from ..dedupe.corpus import (
 )
 from ..protocol.loader import load_protocol
 from .decisions import Defaults, DecisionsError, import_decisions, write_import
+from .references import ALL, INCLUDED, SETS, WRITERS, select
 from .prisma import PRISMA_JSON, render_prisma, write_prisma
 from .screening import STAGES, corpus_problems
 
@@ -28,11 +30,19 @@ def register_corpus_parsers(subparsers: Any) -> None:
         subparsers,
         "export",
         "Rewrite corpus.csv from corpus.jsonl, check screening values, "
-        "optionally copy the corpus elsewhere",
+        "optionally write the corpus or a reference list elsewhere",
     )
     export.add_argument(
         "--to",
-        help="Also write the corpus here (.csv, or .jsonl for anything else)",
+        help="Also write records here: .bib (BibTeX) or .ris for a reference "
+        "list, .csv, or .jsonl for anything else",
+    )
+    export.add_argument(
+        "--set",
+        choices=tuple(SETS),
+        help="Which records --to gets: those included at full text (the "
+        "default for .bib and .ris), those included or borderline at "
+        "title/abstract, or all (the default for .csv and .jsonl)",
     )
     decisions = _command(
         subparsers,
@@ -117,14 +127,30 @@ def _export(args: argparse.Namespace, protocol_id: str, out_dir: Path) -> int:
         return 1
     write_csv(out_dir / CORPUS_CSV, records)
     written = [CORPUS_CSV]
-    if args.to:
-        target = Path(args.to)
-        (write_csv if target.suffix.lower() == ".csv" else write_jsonl)(target, records)
-        written.append(str(target))
     write_prisma(out_dir, records, protocol_id)
     written.append(PRISMA_JSON)
     print(f"Exported {len(records)} records: " + ", ".join(written))
+    if args.to:
+        _write_to(Path(args.to), records, args.set)
     return 0
+
+
+def _write_to(target: Path, records: List[Dict[str, Any]], which: Any) -> None:
+    """Write ``--to``: a reference list or a copy, of the set asked for."""
+    extension = target.suffix.lower()
+    which = which or (INCLUDED if extension in WRITERS else ALL)
+    chosen = select(records, which)
+    if extension in WRITERS:
+        with atomic_write(target) as handle:
+            handle.write(WRITERS[extension](chosen))
+    else:
+        (write_csv if extension == ".csv" else write_jsonl)(target, chosen)
+    print(f"Wrote {len(chosen)} records {SETS[which]}: {target}")
+    if not chosen and which != ALL:
+        print(
+            f"No record is {SETS[which]} yet, so the file is empty. "
+            "--set chooses other records."
+        )
 
 
 def _import_decisions(args: argparse.Namespace, protocol_id: str, out_dir: Path) -> int:

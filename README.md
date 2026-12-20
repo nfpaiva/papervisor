@@ -17,13 +17,13 @@ Each step is a command that reads and writes one review folder, so every step ca
 - **Full texts:** PDFs are found and downloaded, or given as a link or a file, and their text is extracted.
 - **Screening in the browser:** decide at title/abstract and at full text, with a history of every decision.
 - **LLM second screener:** an LLM screens titles and abstracts, then full texts, against the protocol's criteria. Its answers stay hidden until you have decided, and a report gives agreement, Cohen's kappa and recall.
+- **Reference list:** the included records as BibTeX or RIS, for a LaTeX bibliography or a reference manager.
 
 ## What it does not do
 
 - **Several reviewers:** one person screens, on one computer. There are no accounts and no shared server.
 - **Bibliometric analysis:** no citation networks, topic models or impact metrics.
 - **Data extraction and synthesis:** the review ends at the list of included papers and the PRISMA counts.
-- **Reference manager export:** BibTeX and RIS are not written yet ([#80](https://github.com/nfpaiva/papervisor/issues/80)); `corpus.csv` is.
 
 ## Installation
 
@@ -68,7 +68,7 @@ Every command takes `--help`. The reference pages describe each one in full.
 | `papervisor search`, `search-status` | Run the searches; show what each query returned | [Running the searches](docs/protocol-and-search.md#running-the-searches) |
 | `papervisor protocol check-seeds` | Check that the search finds the papers you know | [Checking the search](docs/protocol-and-search.md#checking-the-search-against-known-papers) |
 | `papervisor dedupe` | Merge every run into `corpus.jsonl` | [Building the corpus](docs/corpus-and-screening.md#building-the-corpus) |
-| `papervisor import-decisions`, `export`, `prisma` | Bring decisions in, write `corpus.csv`, count for PRISMA | [Decisions and PRISMA counts](docs/corpus-and-screening.md#screening-decisions-and-prisma-counts) |
+| `papervisor import-decisions`, `export`, `prisma` | Bring decisions in; write `corpus.csv`, BibTeX or RIS; count for PRISMA | [Decisions and PRISMA counts](docs/corpus-and-screening.md#screening-decisions-and-prisma-counts) |
 | `papervisor snowball` | Follow references and citations of included records | [Snowballing](docs/corpus-and-screening.md#snowballing) |
 | `papervisor fulltext` | Download PDFs and extract their text | [Full texts](docs/corpus-and-screening.md#full-texts) |
 | `papervisor screen`, `screen-report` | An LLM as second screener; agreement with your decisions | [The LLM second screener](docs/llm-screener.md) |

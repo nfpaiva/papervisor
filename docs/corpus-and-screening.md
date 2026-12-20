@@ -69,6 +69,21 @@ A record's `screen_*` fields show its latest decision at the furthest stage reac
 
 `papervisor export` rewrites `corpus.csv` after another tool has edited `corpus.jsonl`. It also flags invalid screening values (exit status 1) and, with `--to`, writes a copy elsewhere.
 
+### A reference list: BibTeX and RIS
+
+```bash
+# The records you included at full text, for a LaTeX bibliography or a reference manager
+papervisor export --protocol path/to/protocol.yaml --out ~/reviews/my_review --to included.bib
+papervisor export --protocol path/to/protocol.yaml --out ~/reviews/my_review --to included.ris
+```
+
+The extension given to `--to` chooses the format: `.bib` for BibTeX, `.ris` for Zotero, EndNote and Mendeley, `.csv`, or JSON lines for anything else.
+
+- **Which records:** `--set` chooses. `included` is those included at full text, the default for `.bib` and `.ris`. `passed-title-abstract` is those included or borderline at title/abstract. `all` is the whole corpus, the default for `.csv` and JSON lines. If no record is in the set yet, the file is written empty and the command says so.
+- **Fields:** title, authors, year, venue, DOI, link and abstract, as the record holds them. A missing field is left out. Volume, issue and pages are not in the corpus, so they are not written.
+- **Entry type:** a record says little about its type. A preprint is `@misc` (RIS `UNPB`), a record with a venue `@article` (`JOUR`), anything else `@misc` (`GEN`). A conference paper therefore comes out as an article; correct it in your reference manager.
+- **BibTeX keys:** first author's last name, year and first word of the title, such as `doe2024routing`. A record keeps its key at every export. If two records would share one, the record with the lowest `record_id` keeps it and the other gets four more characters.
+
 ## Snowballing
 
 ```bash
