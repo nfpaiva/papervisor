@@ -41,12 +41,18 @@ def register_review_parsers(commands: Any, protocol_help: str) -> None:
     review.add_argument(
         "--count",
         action="store_true",
-        help="Count on OpenAlex the extra results each suggested term would bring",
+        help="Count on OpenAlex the extra results each suggested term would "
+        "bring, and the results of each suggested query",
     )
     review.add_argument(
         "--no-missed",
         action="store_true",
         help="Do not send the papers the seed check found no search finding",
+    )
+    review.add_argument(
+        "--no-sample",
+        action="store_true",
+        help="Do not send the sample of titles each query returned",
     )
     review.add_argument(
         "--dry-run",
@@ -95,7 +101,10 @@ def register_review_parsers(commands: Any, protocol_help: str) -> None:
 def run_review_command(args: argparse.Namespace) -> int:
     """Run ``protocol review``; return the exit code."""
     settings = ReviewSettings(
-        model=args.model, effort=args.effort, missed=not args.no_missed
+        model=args.model,
+        effort=args.effort,
+        missed=not args.no_missed,
+        sample=not args.no_sample,
     )
     try:
         protocol = load_protocol(args.protocol)

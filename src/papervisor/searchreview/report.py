@@ -54,8 +54,10 @@ def _suggestion(suggestion: Suggestion, counts: Any) -> List[str]:
 
 
 def _counts(counts: SuggestionCounts) -> List[str]:
-    """The extra OpenAlex results per term and query."""
+    """The extra OpenAlex results per term and query, or a new query's count."""
     lines = []
+    if counts.new_query is not None:
+        lines += ["", f"As a new query, on OpenAlex: {counts.new_query:,} results."]
     if counts.rows:
         lines += [
             "",
@@ -67,7 +69,8 @@ def _counts(counts: SuggestionCounts) -> List[str]:
             f"| {_n(row.extra)} |"
             for row in counts.rows
         ]
-    lines += [f"- {note}" for note in counts.notes]
+    if counts.notes:
+        lines += ["", *(f"- {note}" for note in counts.notes)]
     return lines
 
 
