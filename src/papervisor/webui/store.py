@@ -34,6 +34,7 @@ from ..llmscreen.agreement import (
 )
 from ..protocol.loader import load_protocol
 from ..protocol.model import Protocol
+from ..searchstatus import found_by_queries
 
 WEB_SOURCE = "web"
 DEFAULT_REVIEWER = "web"
@@ -51,6 +52,39 @@ class Decision:
     decision: str
     criterion: str = ""
     reason: str = ""
+
+
+@dataclass(frozen=True)
+class Found:
+    """A filter on who found a record: a query, a source, a run, or all at once.
+
+    One search (a query on a source in a run) must match everything given.
+    With ``only``, the record must have been found by ``query`` and by no
+    other query: what that query alone adds.
+    """
+
+    query: str = ""
+    source: str = ""
+    only: bool = False
+    run: str = ""
+
+    def __bool__(self) -> bool:
+        """Whether the filter asks for anything."""
+        return bool(self.query or self.source or self.run)
+
+    def by(self, record: Dict[str, Any]) -> bool:
+        """Whether a search matching the filter found ``record``."""
+        if not self:
+            return True
+        if self.only and self.query and found_by_queries(record) != {self.query}:
+            return False
+        return any(
+            isinstance(entry, dict)
+            and self.query in ("", entry.get("query_id"))
+            and self.source in ("", entry.get("source"))
+            and self.run in ("", entry.get("run"))
+            for entry in record.get("found_by") or []
+        )
 
 
 @dataclass(frozen=True)
@@ -156,13 +190,19 @@ class ReviewStore:
         """Whether an LLM has answered for any record (``papervisor screen``)."""
         return any(has_llm_answer(record) for record in self.records())
 
-    def listed(self, show: str = "all", query: str = "") -> List[Dict[str, Any]]:
-        """Records matching a list filter and a text search, in corpus order."""
+    def listed(
+        self, show: str = "all", query: str = "", found: Optional["Found"] = None
+    ) -> List[Dict[str, Any]]:
+        """Records matching a list filter, a text search and who found them.
+
+        The three combine: "to screen, found only by q3" is one list.
+        """
         words = query.lower().split()
+        found = found or Found()
         return [
             record
             for record in self.records()
-            if _shown(record, show) and _matches(record, words)
+            if _shown(record, show) and _matches(record, words) and found.by(record)
         ]
 
     def next_to_screen(self, after: str) -> Optional[Dict[str, Any]]:
@@ -255,6 +295,7 @@ __all__ = [
     "Decision",
     "DecisionsError",
     "FILTERS",
+    "Found",
     "ReviewStore",
     "Snapshot",
     "current_decision",

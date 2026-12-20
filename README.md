@@ -138,6 +138,18 @@ Run 20261219T101500Z: 21 searches, written to ~/reviews/my_review/runs/20261219T
 
 The summary stays on stdout, so a script that reads it is unaffected; `--quiet` turns the progress lines off. A search stopped with Ctrl-C says which run folder it left: that folder has no `run.json`, and `dedupe` skips it.
 
+A source may match a query more loosely than it reads (word stems, or the words of a quoted phrase near each other). So each search's records are checked against the terms of its query, and the summary warns when most of them lack the terms:
+
+```text
+Warning: most records of these searches do not contain the query's terms in the title or abstract. The source matched more loosely than the query reads; nothing was dropped.
+  q7/openalex: 2 of 280 records contain a term of block 'behavioral_pairing'
+```
+
+- **A record matches** when its title or abstract contains at least one term of every block of the query, as plain text from the start of a word (so a plural matches); case, accents and hyphens are ignored.
+- **Records without an abstract** that do not match are counted apart, since the term may be in the abstract the source did not give.
+- **The warning** appears when fewer than half of the records that could be checked match, for a search with at least 10 of them. Raw queries are not checked.
+- **Nothing is dropped.** The figures of every search are in `run.json` (`term_match` per query, `term_warnings` for the run); you decide whether to tighten the query.
+
 | Source | Access | Notes |
 |---|---|---|
 | OpenAlex | `OPENALEX_API_KEY` (free key, recommended) | Searches **title and abstract** (`title_and_abstract.search`), not full text. Without a key: a small daily budget per IP and at most 10,000 results per query. |
@@ -146,6 +158,22 @@ The summary stays on stdout, so a script that reads it is unaffected; `--quiet` 
 | Publish or Perish (`gscholar_pop`) | none | Google Scholar has no API: export each query from Publish or Perish to CSV and point the query's `pop_csv` at it (relative to the protocol file). Queries without an export are reported as `missing_import`. |
 
 API keys are read from the environment only and are never written to `run.json`. `PAPERVISOR_CONTACT_EMAIL`, if set, is sent to OpenAlex as `mailto` and is not recorded either. See [.env.example](.env.example).
+
+To see what each query returned, per source and after merging:
+
+```bash
+papervisor search-status --protocol path/to/protocol.yaml --out ~/reviews/my_review
+```
+
+```text
+query  openalex      arxiv  in corpus  only this  included/screened
+q1     298           12     305        41         12/180 (7%)
+q2     13 (was 280)  3 *    16         4          0/0
+```
+
+- **Per source:** the records of the latest run that ended well. `(was N)` is the count of the run before it, `*` a query edited since its last run, `cap` one that returned as many records as its cap allows, and `FAILED` one whose latest run failed.
+- **In corpus** and **only this:** after `dedupe`, the records the query found and those no other query found, which is what the query adds.
+- **Included/screened:** of the query's records with a screening decision, those whose current decision is include.
 
 #### Building the corpus
 
@@ -332,6 +360,7 @@ One server shows one review, read from `corpus.jsonl` in `--out`; nothing about 
 
 - **Overview:** counts by current decision, and the PRISMA flow.
 - **Protocol:** edit the protocol, with a preview before anything is written (see [the protocol page](#the-protocol-page)).
+- **Search:** what each query returned, and running the searches (see [the search page](#the-search-page)).
 - **Records:** every record, filtered by decision (to screen, included, excluded, borderline, and, once `papervisor screen` has run, where you and the LLM disagree) and searched by title, author, venue or id.
 - **A record:** its metadata, abstract and links, its decision at each stage, and its history. Records are addressed by `record_id`; an old id from `aliases` leads to the current record.
 - **Full text:** its status, links to open the PDF and its text, and three ways to get it: find and download (as `papervisor fulltext`), download from a link you give, or upload a file.
@@ -353,6 +382,19 @@ A decision made here goes through the same path as `import-decisions`: it is che
 - **Seeds and validation papers** are one per line: a DOI, a title, `title | year`, or `DOI | title | year` where a part may be left empty.
 
 The protocol's `id` is not edited here: the runs in the review folder are matched to the protocol by it.
+
+##### The search page
+
+"Search" shows the table of `papervisor search-status`, with every count a link to those records, and runs the searches.
+
+- **Run:** tick the sources and press the button. One job runs the searches, then the merge (`dedupe`), then the seed check (`protocol check-seeds`), through the same code as the commands. If no search ends well, nothing is merged.
+- **While it runs:** a line per query and source (waiting, running with the page and records so far, done with its count, or failed with the error), and the retries. The page refreshes by itself, and a reload still shows the running job. One job runs at a time per review; a second start is refused.
+- **Stop** ends the job after the request in flight. The run is left without `run.json` and is not merged, as after Ctrl-C on the command line. A job can be stopped while it searches; once the run is written, the merge and the seed check finish.
+- **Keys:** the page says which of `OPENALEX_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY` and `PAPERVISOR_CONTACT_EMAIL` the server's environment has, never their values. Set them before starting `papervisor web`.
+- **Seed check:** the latest report as a table, with the reasons for each paper not found.
+- **Records by query and source:** the records list has a filter for the query and the source that found a record, and "found only by" a query. They combine with the decision filter and the text search, so "to screen, found only by q3" is one link from the table. A count per source links to the records of its run only, since the corpus also keeps the records of earlier runs.
+
+The job's state is kept in memory, and its outcome in `job.json` in the run folder. Stopping the server stops a running job.
 
 ##### The search review page
 

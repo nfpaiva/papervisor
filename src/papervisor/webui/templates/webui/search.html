@@ -1,0 +1,117 @@
+{% extends "webui/base.html" %}
+{% block title %}Search{% endblock %}
+{% block content %}
+<h1>Search</h1>
+<p class="muted">Protocol <code>{{ protocol.id }}</code>, version {{ protocol.version }} · {{ protocol.queries | length }} quer{{ "y" if protocol.queries | length == 1 else "ies" }} × {{ protocol.sources | length }} source{{ "" if protocol.sources | length == 1 else "s" }} · runs in <code>{{ out_dir }}/runs</code></p>
+
+<div id="job">{% include "webui/_job.html" %}</div>
+
+<h2>What each query returned</h2>
+{% if not status.runs %}
+<div class="card"><p>No search has been run yet for this protocol.</p></div>
+{% else %}
+{% if status.edited %}
+<div class="notice">{{ status.edited }} search{{ "" if status.edited == 1 else "es" }} (a query on a source) {{ "was" if status.edited == 1 else "were" }} edited since {{ "its" if status.edited == 1 else "their" }} last run, marked "edited" below: the counts are those of the query as it was. Run the searches again.</div>
+{% endif %}
+<table>
+  <thead><tr><th>Query</th>{% for source in status.sources %}<th class="num">{{ source }}</th>{% endfor %}<th class="num">In corpus</th><th class="num">Only this query</th><th class="num">Included of screened</th></tr></thead>
+  <tbody>
+  {% for row in status.rows %}
+    <tr>
+      <td><strong>{{ row.query_id }}</strong>{% if row.title %} <span class="muted">{{ row.title }}</span>{% endif %}</td>
+      {% for source in status.sources %}
+        {% set cell = row.cells[source] %}
+        <td class="num">
+          {% if cell.records is none %}<span class="muted">{{ "–" if not cell.failed }}</span>
+          {% else %}<a href="{{ url_for('records', found_query=row.query_id, found_source=source, found_run=cell.run_id) }}" title="The records of run {{ cell.run_id }}">{{ cell.records }}</a>{% if cell.changed %} <span class="muted">was {{ cell.previous }}</span>{% endif %}{% endif %}
+          {% if cell.edited %}<span class="badge borderline" title="The query or its filters changed since run {{ cell.run_id }}">edited</span>{% endif %}
+          {% if cell.capped %}<span class="badge borderline" title="The query returned as many records as its result cap allows; there may be more">cap</span>{% endif %}
+          {% if cell.failed %}<span class="badge exclude" title="{{ cell.error }}">{{ "no import" if cell.status == "missing_import" else "failed" }}</span>{% endif %}
+        </td>
+      {% endfor %}
+      {% if status.has_corpus %}
+      <td class="num"><a href="{{ url_for('records', found_query=row.query_id) }}">{{ row.in_corpus }}</a></td>
+      <td class="num"><a href="{{ url_for('records', found_query=row.query_id, only='1') }}">{{ row.only }}</a>{% if row.only %} · <a href="{{ url_for('records', found_query=row.query_id, only='1', show='to_screen') }}">to screen</a>{% endif %}</td>
+      <td class="num">{% if row.screened %}{{ row.included }} of {{ row.screened }} ({{ (100 * row.precision) | round | int }}%){% else %}<span class="muted">none screened</span>{% endif %}</td>
+      {% else %}<td colspan="3" class="muted">not merged yet</td>{% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="muted">Per source: the records of the latest run that ended well ({{ status.runs | length }} run{{ "" if status.runs | length == 1 else "s" }} so far, the latest {{ status.runs[-1] }}); "was N" is the run before. In corpus: records after merging that the query found. Only this query: those no other query found, which is what the query adds. Included of screened: of the query's records with a decision, those whose current decision is include.{% if status.skipped %} Runs skipped: {{ status.skipped | join(", ") }}.{% endif %}</p>
+{% endif %}
+
+<h2>Run the searches</h2>
+<form method="post" action="{{ url_for('search_run') }}" class="card">
+  <input type="hidden" name="csrf_token" value="{{ token }}">
+  <div class="row">
+    {% for source in protocol.sources %}
+      <label><input type="checkbox" name="source" value="{{ source }}" checked> {{ source }}</label>
+    {% endfor %}
+  </div>
+  <div class="row">
+    <button type="submit" class="include" {{ "disabled" if job and job.running }}>Run searches, then merge and check the seeds</button>
+  </div>
+  <p class="muted">Runs every query on the sources ticked into a new <code>runs/</code> folder, then merges every run into the corpus (records and decisions already there are kept) and checks the known papers. Searching is free; it uses the sources' usage limits.</p>
+  <p class="muted">Keys in the server's environment:
+    {% for name, is_set in keys.items() %}<code>{{ name }}</code> {% if is_set %}<span class="include">set</span>{% else %}<span class="borderline">not set</span>{% endif %}{{ " · " if not loop.last }}{% endfor %}.
+    They are read from the environment only and never shown.</p>
+</form>
+{% if job and job.can_stop %}
+<form method="post" action="{{ url_for('search_stop') }}" class="card">
+  <input type="hidden" name="csrf_token" value="{{ token }}">
+  <button type="submit" class="exclude">Stop</button>
+  <span class="muted">Ends the job after the request in flight. The run is left incomplete and is not merged. Once the searches are done, the merge and the seed check finish.</span>
+</form>
+{% endif %}
+
+<h2>Seed check</h2>
+{% if not seed_check %}
+<div class="card"><p class="muted">No seed check yet. It runs after the searches, when the protocol lists <code>validation</code> papers or <code>seeds</code>.</p></div>
+{% else %}
+<p><strong>Found by at least one search: {{ seed_check.summary.found }} of {{ seed_check.summary.total }}</strong>
+  <span class="muted">· protocol version {{ seed_check.protocol.version }} · checked {{ seed_check.generated_at }}</span></p>
+{% for note in seed_check.notes %}<div class="notice">{{ note }}</div>{% endfor %}
+<div style="overflow-x:auto">
+<table>
+  <thead><tr><th>Paper</th>{% for label in seed_check.labels %}<th>{{ label }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for paper in seed_check.papers %}
+    <tr><td>{{ paper.label }}{% if not paper.found %} <span class="badge exclude">not found</span>{% endif %}</td>
+      {% for label in seed_check.labels %}{% set mark = paper.marks.get(label) %}<td>{% if mark is none %}<span class="muted">not run</span>{% elif mark %}<span class="include">✓</span>{% else %}<span class="muted">·</span>{% endif %}</td>{% endfor %}</tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% for paper in seed_check.missed %}
+<div class="card">
+  <strong>Not found: {{ paper.label }}</strong>
+  <ul>
+    {% for reason in paper.reasons %}<li>{{ reason.text }}{% if reason.scope %} <span class="muted">({{ reason.scope | join(", ") }})</span>{% endif %}</li>{% endfor %}
+    {% for note in paper.notes %}<li class="muted">note: {{ note }}</li>{% endfor %}
+  </ul>
+</div>
+{% endfor %}
+{% endif %}
+
+<script>
+  // While a job runs, refresh its state in place; reload once it has ended.
+  (function () {
+    var box = document.getElementById("job");
+    function running() {
+      var state = document.getElementById("job-state");
+      return state && state.dataset.running === "yes";
+    }
+    if (!running()) { return; }
+    var timer = setInterval(function () {
+      fetch("{{ url_for('search_job') }}", {cache: "no-store"})
+        .then(function (response) { return response.text(); })
+        .then(function (html) {
+          box.innerHTML = html;
+          if (!running()) { clearInterval(timer); location.reload(); }
+        })
+        .catch(function () {});
+    }, 2000);
+  })();
+</script>
+{% endblock %}

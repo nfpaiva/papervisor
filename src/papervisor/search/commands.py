@@ -113,4 +113,13 @@ def _print_summary(result: RunResult) -> None:
         if outcome.status != STATUS_OK:
             line += f"  [{outcome.status}] {outcome.error}"
         print(line)
+    warnings = result.term_warnings
+    if warnings:
+        print(
+            "Warning: most records of these searches do not contain the "
+            "query's terms in the title or abstract. The source matched more "
+            "loosely than the query reads; nothing was dropped."
+        )
+        for warning in warnings:
+            print(f"  {warning}")
     print(f"Run {result.run_id} written to {result.run_dir}")
