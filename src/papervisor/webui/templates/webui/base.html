@@ -56,6 +56,7 @@
 </head>
 <body>
   <header>
+    {% block nav %}
     <span class="name">{{ protocol.title or protocol.id }}</span>
     <a href="{{ url_for('overview') }}" class="{{ 'here' if request.endpoint == 'overview' }}">Overview</a>
     <a href="{{ url_for('records') }}" class="{{ 'here' if request.endpoint == 'records' }}">Records</a>
@@ -63,6 +64,8 @@
     <a href="{{ url_for('protocol_page') }}" class="{{ 'here' if request.endpoint in ('protocol_page', 'protocol_preview', 'protocol_save') }}">Protocol</a>
     <a href="{{ url_for('search') }}" class="{{ 'here' if request.endpoint == 'search' }}">Search</a>
     <a href="{{ url_for('reviews') }}" class="{{ 'here' if request.endpoint in ('reviews', 'review', 'review_apply') }}">Search review</a>
+    {% if start_url %}<a href="{{ start_url }}">All reviews</a>{% endif %}
+    {% endblock %}
   </header>
   <main>
     {% for category, message in get_flashed_messages(with_categories=true) %}

@@ -27,6 +27,12 @@ _.changed  # noqa: F821
 _.precision  # noqa: F821
 _.edited  # noqa: F821
 
+# --- src/papervisor/webui/start.py ---
+# Flask calls these through @app.route; the template reads the rest.
+_.start_open  # noqa: F821
+_.start_new  # noqa: F821
+_.to_screen  # noqa: F821
+
 # --- src/papervisor/webui/review_routes.py ---
 # Flask calls these through @app.route.
 _.reviews  # noqa: F821

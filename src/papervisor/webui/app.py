@@ -27,6 +27,10 @@ sway the decision; ``show_llm`` shows it at once.
 - ``/reviews``, ``/review``: the search reviews, to decide their suggestions
   and apply them to the protocol (see :mod:`.review_routes`).
 
+Started without a protocol, ``papervisor web`` serves a folder of reviews:
+``/start`` lists them and starts new ones, and the review chosen there is
+served by this same app (see :mod:`.start`).
+
 Forms post a per-session token, so another
 web page cannot post one through the browser. Requests naming any host but
 this computer (or one allowed with ``--allow-host``) are refused, so a page
@@ -102,6 +106,7 @@ def create_app(
     show_llm: bool = False,
     count_factory: Optional[CountFactory] = None,
     jobs: Optional[JobRunner] = None,
+    start_url: Optional[str] = None,
 ) -> Flask:
     """Build the Flask app serving ``store``'s review.
 
@@ -112,9 +117,9 @@ def create_app(
     runs the searches started from the search page (by default as
     ``papervisor search`` does). ``count_factory`` gives the function the
     protocol page counts a term with (by default on OpenAlex, as
-    ``protocol count-terms``).
+    ``protocol count-terms``). ``start_url`` is the page listing the other
+    reviews, when the server has one: every page then links to it.
     """
-    hosts = LOCAL_HOSTS | {_hostname(h) for h in allowed_hosts} - ANY_ADDRESS
     app = Flask(__name__)
     app.config["SECRET_KEY"] = os.environ.get(
         "PAPERVISOR_SECRET_KEY"
@@ -130,12 +135,7 @@ def create_app(
     register_review_routes(app, store)
     register_protocol_routes(app, store, count_factory)
     register_search_routes(app, store, jobs or JobRunner(store))
-
-    @app.before_request
-    def known_host() -> None:
-        """Refuse a request for a host name this server does not answer to."""
-        if _hostname(request.host) not in hosts:
-            abort(400, "Unknown host: open the review at http://127.0.0.1.")
+    guard_hosts(app, allowed_hosts)
 
     @app.context_processor
     def common() -> Dict[str, Any]:
@@ -147,6 +147,7 @@ def create_app(
             "token": form_token(),
             "decision_of": current_decision,
             "criteria": store.protocol.criteria,
+            "start_url": start_url,
         }
 
     @app.route("/")
@@ -272,6 +273,17 @@ def create_app(
     return app
 
 
+def guard_hosts(app: Flask, allowed_hosts: Iterable[str]) -> None:
+    """Make ``app`` answer only this computer's names and ``allowed_hosts``."""
+    hosts = LOCAL_HOSTS | {_hostname(h) for h in allowed_hosts} - ANY_ADDRESS
+
+    @app.before_request
+    def known_host() -> None:
+        """Refuse a request for a host name this server does not answer to."""
+        if _hostname(request.host) not in hosts:
+            abort(400, "Unknown host: open the review at http://127.0.0.1.")
+
+
 def _records_link(show: str, query: str, found: Found) -> Any:
     """Build links to the records list that keep the filters in force.
 
@@ -349,7 +361,8 @@ def make_app(
     reviewer: Optional[str] = None,
     allowed_hosts: Iterable[str] = (),
     show_llm: bool = False,
+    start_url: Optional[str] = None,
 ) -> Flask:
     """Build the app for the review of ``protocol_path`` in ``out_dir``."""
     store = ReviewStore(protocol_path, out_dir, reviewer)
-    return create_app(store, allowed_hosts, show_llm=show_llm)
+    return create_app(store, allowed_hosts, show_llm=show_llm, start_url=start_url)
