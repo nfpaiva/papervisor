@@ -8,7 +8,9 @@ Layout under the output directory (see #30)::
     runs/{run_id}/{source}/{query_id}/records.jsonl   parsed records, one per line
 
 A failing query does not stop the run: its error is recorded in run.json and
-the next query starts. A response that arrived but could not be read is kept
+the next query starts. Each search's records are checked against the terms
+of its query (:mod:`.termmatch`): the figures are in run.json, with a
+warning when most records lack the terms. A response that arrived but could not be read is kept
 as ``page_NNN.failed.{ext}`` (secrets redacted) and its request is listed with
 the others. Deduplication across queries and runs is #33.
 """
@@ -35,6 +37,7 @@ from ..protocol.queries import SourceQuery, build_source_queries, run_metadata
 from .base import Connector, MissingImportError, SearchContext
 from .http import SearchError, env_secrets, redact, redact_bytes, redact_request
 from .records import Record
+from .termmatch import TermMatch, match_terms, warnings_of
 
 STATUS_OK = "ok"
 STATUS_ERROR = "error"
@@ -54,6 +57,12 @@ class QueryOutcome:
     pages: int = 0
     error: Optional[str] = None
     requests: List[Dict[str, Any]] = field(default_factory=list)
+    term_match: Optional[TermMatch] = None
+
+    @property
+    def label(self) -> str:
+        """``q7/openalex``."""
+        return f"{self.query.query_id}/{self.query.source}"
 
     def to_dict(self) -> Dict[str, Any]:
         """Return the run.json entry: the generated query plus its outcome."""
@@ -65,6 +74,7 @@ class QueryOutcome:
             "pages": self.pages,
             "error": self.error,
             "requests": self.requests,
+            "term_match": self.term_match.to_dict() if self.term_match else None,
         }
 
 
@@ -80,6 +90,15 @@ class RunResult:
     def failed(self) -> List[QueryOutcome]:
         """Queries that ended in an error."""
         return [o for o in self.outcomes if o.status == STATUS_ERROR]
+
+    @property
+    def term_warnings(self) -> List[str]:
+        """A line per search whose records mostly lack the query's terms."""
+        return [
+            o.term_match.warning(o.label)
+            for o in self.outcomes
+            if o.term_match is not None and o.term_match.low
+        ]
 
 
 def run_search(
@@ -204,6 +223,7 @@ class _Step:
             pages=outcome.pages,
             total_available=outcome.total_available,
             error=outcome.error,
+            term_match=outcome.term_match.to_dict() if outcome.term_match else None,
         )
 
 
@@ -316,7 +336,17 @@ def _run_query(query: SourceQuery, job: _Job, step: _Step) -> QueryOutcome:
     kept = records[: query.max_results]
     _write_records(query_dir / "records.jsonl", kept, query, run_id)
     outcome.records = len(kept)
+    if outcome.status == STATUS_OK:
+        outcome.term_match = match_terms(_blocks_of(job.protocol, query), kept)
     return outcome
+
+
+def _blocks_of(protocol: Protocol, query: SourceQuery) -> Dict[str, List[str]]:
+    """The blocks a query ANDs, each with its terms (none for a raw query)."""
+    return {
+        name: list(protocol.blocks[name])
+        for name in protocol.queries[query.query_id].blocks
+    }
 
 
 def _write_records(
@@ -352,6 +382,7 @@ def _write_run_json(
         "finished_at": datetime.now(timezone.utc).isoformat(),
         **metadata,
         "counts": _counts(outcomes),
+        "term_warnings": warnings_of(metadata["queries"]),
     }
     # Written whole or not at all: an interrupt while writing must not leave
     # half a run.json, which would stop 'dedupe' instead of being skipped.
