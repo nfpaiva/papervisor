@@ -356,7 +356,7 @@ papervisor web --protocol path/to/protocol.yaml --out ~/reviews/my_review --revi
 # then open http://127.0.0.1:5000/
 ```
 
-One server shows one review, read from `corpus.jsonl` in `--out`; nothing about the review is kept anywhere else. To open another review, stop the server and start it with that review's `--protocol` and `--out`.
+Started this way, one server shows one review, read from `corpus.jsonl` in `--out`; nothing about the review is kept anywhere else. To choose among your reviews in the browser, or to start a new one there, leave out `--protocol` and `--out` (see [the start page](#the-start-page)).
 
 - **Overview:** counts by current decision, and the PRISMA flow.
 - **Protocol:** edit the protocol, with a preview before anything is written (see [the protocol page](#the-protocol-page)).
@@ -367,6 +367,20 @@ One server shows one review, read from `corpus.jsonl` in `--out`; nothing about 
 - **Deciding:** include, exclude or borderline, with an optional criterion (chosen from the protocol's `criteria` when it has them) and reason, at title/abstract, or at full text once the record has its full text (`fulltext_path`). By default the next record to screen opens after each decision.
 
 A decision made here goes through the same path as `import-decisions`: it is checked, kept in `screening_history` (source `web`), marked `human_override` with `--reviewer` as `screened_by`, and `prisma.json` is recomputed. Commands run while the server is up show at once. Commands that write the corpus and the web UI take turns through a lock file (`.corpus.lock`), so neither loses the other's changes. The server listens on this computer only, unless `--host` says otherwise. It also answers only requests addressed to this computer (`localhost`, `127.0.0.1`), to `--host`, or to names given with `--allow-host`, so a web page cannot reach it under another name (DNS rebinding).
+
+##### The start page
+
+```bash
+papervisor web --reviews-dir ~/reviews --reviewer "your name"
+```
+
+Without `--protocol` and `--out`, `papervisor web` opens on a list of your reviews: the folders of `--reviews-dir` that hold a `protocol.yaml`. The folder is `--reviews-dir`, else the `PAPERVISOR_REVIEWS_DIR` environment variable, else `~/reviews`. It is not remembered between runs, and the list is read from the folders each time.
+
+- **The list** shows each review's title, version, number of records and how many are left to screen. A review whose protocol cannot be read is listed with the reason.
+- **Open** makes a review the one the server shows. Its pages and addresses are those of `papervisor web --protocol ... --out ...`, with one more link, "All reviews", to come back.
+- **One review at a time:** opening another review switches to it, in every tab. A search started in a review runs on while another is shown.
+- **New review** asks for an id, a title and the sources. It creates the folder `--reviews-dir/id` with a starter `protocol.yaml` and opens its Protocol page. The starter holds one block with a placeholder term and one query: replace them, then run the searches on the Search page. The id names the folder and cannot be changed later.
+- **Only under the folder:** a review is created only as a new folder directly under `--reviews-dir`. An id that is not letters, digits, `_`, `.` and `-`, or that names a folder that exists, is refused.
 
 ##### The protocol page
 

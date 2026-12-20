@@ -1,0 +1,43 @@
+{% extends "webui/base.html" %}
+{% block title %}Reviews{% endblock %}
+{% block nav %}<span class="name">Papervisor</span><a href="{{ url_for('start') }}" class="here">Reviews</a>{% if shown %}<a href="/">Back to {{ shown }}</a>{% endif %}{% endblock %}
+{% block content %}
+<h1>Reviews</h1>
+<p class="muted">The folders of <code>{{ root }}</code> that hold a <code>protocol.yaml</code>. One review is shown at a time.</p>
+{% if not rows %}
+<div class="card"><p>No review in <code>{{ root }}</code> yet. Start one below.</p></div>
+{% else %}
+<table>
+  <thead><tr><th>Review</th><th>Title</th><th>Version</th><th class="num">Records</th><th class="num">To screen</th><th></th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+    <tr>
+      <td><code>{{ row.name }}</code>{% if row.shown %} <span class="badge muted">shown now</span>{% endif %}</td>
+    {% if row.error %}
+      <td colspan="5" class="exclude" style="white-space: pre-line">{{ row.error }}</td>
+    {% else %}
+      <td>{{ row.title }}</td>
+      <td>{{ row.version }}</td>
+      <td class="num">{% if row.records is none %}<span class="muted">no corpus yet</span>{% else %}{{ row.records }}{% endif %}</td>
+      <td class="num">{% if row.to_screen is not none %}{{ row.to_screen }}{% endif %}</td>
+      <td><form method="post" action="{{ url_for('start_open') }}"><input type="hidden" name="csrf_token" value="{{ token }}"><input type="hidden" name="name" value="{{ row.name }}"><button type="submit">Open</button></form></td>
+    {% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<h2>New review</h2>
+<form method="post" action="{{ url_for('start_new') }}" class="card" id="new-review">
+  <input type="hidden" name="csrf_token" value="{{ token }}">
+  <p><label>Id <input type="text" name="id" value="{{ form.id }}" required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*" placeholder="contact_center_ai"></label>
+    <span class="muted">Letters, digits, <code>_</code>, <code>.</code> and <code>-</code>. It names the folder, <code>{{ root }}/<em>id</em></code>, and cannot be changed later.</span></p>
+  <p><label>Title <input type="text" name="title" value="{{ form.title }}" required size="60"></label></p>
+  <p>Sources:
+    {% for source in sources %}<label><input type="checkbox" name="sources" value="{{ source }}" {{ "checked" if source in form.sources }}> {{ source }}</label> {% endfor %}
+  </p>
+  <p class="muted">Creates the folder with a starter <code>protocol.yaml</code> and opens its Protocol page. Everything can be edited there, except the id.</p>
+  <button type="submit">Create the review</button>
+</form>
+{% endblock %}
