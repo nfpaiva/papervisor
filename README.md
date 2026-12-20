@@ -315,7 +315,8 @@ At the full-text stage the LLM reads each paper's extracted text and must quote 
 - **Not screened:** listed by the dry run and after a run, never excluded: a record you passed at title/abstract that has no extracted text (no PDF, or a scan), a text extracted before pages were marked (run `papervisor fulltext --reextract`), and a text that is too long.
 - **What is kept:** as for titles and abstracts, except that `responses.jsonl` names each text by its path and hash and does not copy it.
 - **Tables and figures** are a known limit: extraction often breaks them, so evidence that is only in a table can be missed. Say so in your methods.
-- **Not there yet:** the record page shows the LLM's full-text decision and reason once you have decided, as for titles and abstracts, but not yet its quotes or flags. They are in `corpus.jsonl`.
+- **Reading its answers:** blind, as for titles and abstracts. Once you have decided at full text, the record page shows the LLM's decision with each quote, its page, a link that opens the PDF at that page, and whether the quote was found. A flagged answer says "Check this answer". The "Person and LLM disagree" list covers the full-text stage too.
+- **Reporting it:** `papervisor screen-report --stage full_text` gives the same agreement figures, and adds how many answers were flagged, how many texts were cut and which records the LLM could not screen. Its methods paragraph states them, and the limit on tables and figures.
 
 #### Snowballing
 

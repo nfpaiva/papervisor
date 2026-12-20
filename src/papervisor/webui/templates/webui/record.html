@@ -81,6 +81,17 @@
         {% if second.disagrees %}<strong class="exclude">disagrees with your decision</strong>{% endif %}
         {% if answer.reason %}<div class="muted">{{ answer.reason }}</div>{% endif %}
         {% if answer.title_only %}<div class="muted">The LLM saw the title only: the record has no abstract.</div>{% endif %}
+        {% if answer.flags %}<div class="exclude"><strong>Check this answer:</strong> its evidence could not all be verified in the text.</div>{% endif %}
+        {% if answer.quotes %}
+        <ul class="quotes">
+          {% for quote in answer.quotes %}
+          <li>“{{ quote.quote }}” <span class="muted">{% if quote.criterion %}{{ quote.criterion }} · {% endif %}page {{ quote.page }}{% if has_pdf and quote.found %} · <a href="{{ url_for('fulltext_pdf', id=record.record_id) }}#page={{ quote.found_page }}" target="_blank">open the PDF there</a>{% endif %}</span>
+            {% if quote.problem %}<strong class="exclude">{{ quote.problem }}</strong>{% elif quote.found %}<span class="include">found in the text</span>{% endif %}</li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% for flag in answer.flags or [] if not flag.startswith("quote ") %}<div class="exclude">{{ flag }}</div>{% endfor %}
+        {% if answer.text and answer.text.cut %}<div class="muted">The LLM was sent the text up to page {{ answer.text.cut.from_page }} ("{{ answer.text.cut.heading }}"): the paper was long, so its references and appendices were left out.</div>{% endif %}
         {% if criteria and answer.criteria_version and answer.criteria_version != criteria.version %}<div class="muted">Answered against earlier criteria ({{ answer.criteria_version }}; now {{ criteria.version }}).</div>{% endif %}
       </div>
     {% elif second %}

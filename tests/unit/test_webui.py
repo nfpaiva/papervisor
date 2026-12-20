@@ -477,6 +477,81 @@ def test_the_llm_answer_shows_only_once_the_person_decides(tmp_path: Path) -> No
     assert "disagrees with your decision" in after
 
 
+def full_text_answer(**fields: Any) -> Dict[str, Any]:
+    """An ``llm_screen`` field with a full-text answer and its checked quotes."""
+    quotes = [
+        {
+            "criterion": "IC1",
+            "quote": "We route each <call> with a model.",
+            "page": 2,
+            "found": True,
+            "found_page": 2,
+            "problem": "",
+        },
+        {
+            "criterion": "IC1",
+            "quote": "A passage the paper does not have.",
+            "page": 4,
+            "found": False,
+            "found_page": None,
+            "problem": "not found in the text",
+        },
+    ]
+    answer = dict(llm("exclude", "EC2")["title_abstract"], quotes=quotes, **fields)
+    return {"full_text": answer}
+
+
+def decided_at_full_text(decision: str) -> Dict[str, Any]:
+    """A person's decisions: included at title/abstract, then at full text."""
+    first = person("include")["screening_history"][0]
+    return {
+        "screening_history": [
+            first,
+            {**first, "stage": "full_text", "decision": decision, "criterion": None},
+        ]
+    }
+
+
+def test_a_full_text_answer_shows_its_quotes_once_the_person_decides(
+    tmp_path: Path,
+) -> None:
+    """Blind at full text too; then each quote with its page and its check."""
+    flags = [
+        "quote 2: not found in the text",
+        "no quote for EC2, the criterion that excludes it",
+    ]
+    text = {"cut": {"from_page": 9, "heading": "References", "chars": 100}}
+    answer = full_text_answer(flags=flags, text=text)
+    blind = record(1, llm_screen=answer, **person("include"))
+    shown = record(2, llm_screen=answer, **decided_at_full_text("include"))
+    client, _ = app_for(tmp_path, [blind, shown])
+    before = page(client, "doi:10.1000/1")
+    assert "its answer shows once you decide" in before
+    assert "We route each" not in before and "Check this answer" not in before
+    after = page(client, "doi:10.1000/2")
+    assert "“We route each &lt;call&gt; with a model.”" in after
+    assert "IC1 · page 2" in after and "found in the text</span>" in after
+    assert '<strong class="exclude">not found in the text</strong>' in after
+    assert "Check this answer:" in after
+    assert "no quote for EC2, the criterion that excludes it" in after
+    assert after.count("quote 2: not found") == 0  # said once, by the quote
+    assert "sent the text up to page 9" in after
+    assert "disagrees with your decision" in after
+
+
+def test_disagreements_at_full_text_are_listed(tmp_path: Path) -> None:
+    """The "Person and LLM disagree" list covers the full-text stage."""
+    records = [
+        record(1, llm_screen=full_text_answer(), **decided_at_full_text("include")),
+        record(2, llm_screen=full_text_answer(), **decided_at_full_text("exclude")),
+    ]
+    client, _ = app_for(tmp_path, records)
+    listed = client.get("/records?show=disagree").get_data(True)
+    assert (
+        "Paper 1 on call routing" in listed and "Paper 2 on call routing" not in listed
+    )
+
+
 def test_a_tool_decision_does_not_reveal_the_llm_answer(tmp_path: Path) -> None:
     """Only a person's decision counts: an imported one keeps it hidden."""
     imported = record(1, screen_decision="exclude", llm_screen=llm("include"))
