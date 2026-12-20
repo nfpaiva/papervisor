@@ -3,7 +3,9 @@
 Writes ``reviews/screening_report_{date}.md`` (then ``-2``, ``-3``...) in the
 review folder: what the LLM was and what it was given, agreement, kappa,
 the 3x3 table, recall, what is not compared yet, and a draft methods
-paragraph for the review's write-up.
+paragraph for the review's write-up. At full text (#50) it also says how
+many answers were flagged for their quotes, how many texts were cut, and
+which records could not be screened.
 """
 
 from collections import Counter
@@ -22,7 +24,9 @@ from ..corpus.screening import (
 )
 from ..dedupe.corpus import atomic_write
 from ..protocol.model import Protocol
-from .agreement import Agreement, compare
+from .agreement import Agreement, compare, llm_answer
+from .fulltext import MAX_TEXT_CHARS, REASONS
+from .runner import ScreenSettings, select_records
 
 REVIEWS_DIR = "reviews"
 # The table's order: the two that let a record through, then exclude.
@@ -53,23 +57,34 @@ class Report:
     path: Path
     agreement: Agreement
     text: str
+    not_screened: Dict[str, str]
 
 
 def write_report(
     protocol: Protocol, out_dir: Path, stage: str, now: datetime
 ) -> Report:
     """Compare the screeners at ``stage`` and write the report file."""
-    agreement = compare(load_corpus(Path(out_dir)), stage, protocol.criteria.version)
+    records = load_corpus(Path(out_dir))
+    agreement = compare(records, stage, protocol.criteria.version)
     name = STAGE_NAMES.get(stage, stage)
     if not agreement.answers:
         if agreement.stale:
             raise ReportError(ALL_STALE.format(count=agreement.stale, stage=name))
         raise ReportError(NO_ANSWERS.format(stage=name))
-    text = to_markdown(protocol, agreement, now)
+    not_screened: Dict[str, str] = {}
+    if stage == FULL_TEXT:
+        # As a run would find them now, less those answered while they
+        # still had a text.
+        found = select_records(
+            records, protocol, ScreenSettings(stage=stage), Path(out_dir)
+        ).not_screened
+        answered = {r["record_id"] for r in records if llm_answer(r, stage)}
+        not_screened = {i: why for i, why in found.items() if i not in answered}
+    text = to_markdown(protocol, agreement, now, not_screened)
     path = free_path(Path(out_dir) / REVIEWS_DIR, f"screening_report_{now:%Y-%m-%d}")
     with atomic_write(path) as handle:
         handle.write(text)
-    return Report(path, agreement, text)
+    return Report(path, agreement, text, not_screened)
 
 
 def free_path(folder: Path, base: str) -> Path:
@@ -90,10 +105,17 @@ def free_path(folder: Path, base: str) -> Path:
         return path
 
 
-def to_markdown(protocol: Protocol, agreement: Agreement, now: datetime) -> str:
-    """The whole report."""
+def to_markdown(
+    protocol: Protocol,
+    agreement: Agreement,
+    now: datetime,
+    not_screened: Optional[Dict[str, str]] = None,
+) -> str:
+    """The whole report; ``not_screened`` maps the records whose full text
+    could not be sent to the reason."""
     stage = STAGE_NAMES.get(agreement.stage, agreement.stage)
     about = _about(agreement.answers)
+    about["not_screened"] = Counter((not_screened or {}).values())
     lines = [
         f"# LLM second screening: {protocol.id} version {protocol.version}",
         "",
@@ -112,6 +134,8 @@ def to_markdown(protocol: Protocol, agreement: Agreement, now: datetime) -> str:
         )
     if about["title_only"]:
         lines.append(f"- Answered from the title alone: {about['title_only']}")
+    if agreement.stage == FULL_TEXT:
+        lines += _full_text_facts(about, not_screened or {})
     lines += ["", "## Agreement", ""] + _agreement(agreement)
     lines += ["", "## Recall", ""] + _recall(agreement)
     lines += ["", "## Not compared yet", ""] + _not_compared(agreement)
@@ -126,6 +150,22 @@ def to_markdown(protocol: Protocol, agreement: Agreement, now: datetime) -> str:
         methods_paragraph(agreement, about),
     ]
     return "\n".join(lines) + "\n"
+
+
+def _full_text_facts(about: Dict[str, Any], not_screened: Dict[str, str]) -> List[str]:
+    """Flagged answers, cut texts and the records not screened."""
+    lines = [
+        f"- Answers flagged (a quote not found in the text, on another page, "
+        f"or missing): {about['flagged']}",
+        f"- Texts sent without their references and appendices (over "
+        f"{MAX_TEXT_CHARS:,} characters): {about['cut']}",
+        f"- Records not screened by the LLM: {len(not_screened)}",
+    ]
+    for reason, text in REASONS.items():
+        ids = [i for i, why in not_screened.items() if why == reason]
+        if ids:
+            lines.append(f"  - {text}: {', '.join(ids)}")
+    return lines
 
 
 def _agreement(agreement: Agreement) -> List[str]:
@@ -197,12 +237,18 @@ def methods_paragraph(agreement: Agreement, about: Dict[str, Any]) -> str:
         f"{subject} screened by the reviewer and, as a second screener, by a "
         f"large language model, {about['models']} (effort {about['efforts']}), "
         f"through papervisor's screen command (prompt version {about['prompts']}, "
-        f"criteria version {agreement.criteria_version}), {about['when']}. For each of {_records(len(agreement.answers))} the "
-        "model was given the title, year, venue and abstract with the "
-        "protocol's eligibility criteria, and answered include, exclude "
-        "(naming the criterion) or borderline, with a reason; it was told to "
-        "answer borderline when unsure.",
+        f"criteria version {agreement.criteria_version}), {about['when']}.",
     ]
+    if agreement.stage == FULL_TEXT:
+        text += _full_text_methods(agreement, about)
+    else:
+        text.append(
+            f"For each of {_records(len(agreement.answers))} the "
+            "model was given the title, year, venue and abstract with the "
+            "protocol's eligibility criteria, and answered include, exclude "
+            "(naming the criterion) or borderline, with a reason; it was told to "
+            "answer borderline when unsure."
+        )
     if about["title_only"]:
         text.append(
             f"Records with no abstract ({about['title_only']}) were screened on "
@@ -239,6 +285,46 @@ def methods_paragraph(agreement: Agreement, about: Dict[str, Any]) -> str:
     return " ".join(text)
 
 
+def _full_text_methods(agreement: Agreement, about: Dict[str, Any]) -> List[str]:
+    """What the model was given and asked at full text, and the limits."""
+    text = [
+        f"For each of {_records(len(agreement.answers))} the model was given "
+        "the text extracted from the PDF, with the page of each passage "
+        "marked, and the protocol's eligibility criteria. It answered "
+        "include, exclude (naming the criterion) or borderline, with a "
+        "reason, and had to quote the passages supporting its answer, each "
+        "with its page; it was told to answer borderline when unsure.",
+        "Every quote was checked against the text sent: "
+        + (
+            f"{_records(about['flagged'])} had an answer with a quote that was "
+            "not found, was on another page, or was missing, and "
+            f"{_were(about['flagged'])} flagged to the reviewer."
+            if about["flagged"]
+            else "all were found."
+        ),
+    ]
+    if about["cut"]:
+        text.append(
+            f"For {_records(about['cut'])}, longer than {MAX_TEXT_CHARS:,} "
+            "characters, the references and appendices were not sent."
+        )
+    missing = about.get("not_screened") or Counter()
+    if missing:
+        reasons = "; ".join(
+            f"{count}: {REASONS[reason].split(':')[0].split(' (')[0]}"
+            for reason, count in missing.items()
+        )
+        text.append(
+            f"The model did not screen {_records(sum(missing.values()))} "
+            f"({reasons}); the reviewer screened them alone."
+        )
+    text.append(
+        "Tables and figures are often lost when text is extracted from a PDF, "
+        "so the model may have missed evidence given only there."
+    )
+    return text
+
+
 def _about(answers: List[Dict[str, Any]]) -> Dict[str, Any]:
     """What the answers say about the model, versions, runs and dates."""
     dates = sorted(str(a.get("at") or "")[:10] for a in answers if a.get("at"))
@@ -251,6 +337,8 @@ def _about(answers: List[Dict[str, Any]]) -> Dict[str, Any]:
         "runs": _counts(Counter(str(a.get("run")) for a in answers)),
         "when": _when(dates),
         "title_only": sum(bool(a.get("title_only")) for a in answers),
+        "flagged": sum(bool(a.get("flags")) for a in answers),
+        "cut": sum(bool((a.get("text") or {}).get("cut")) for a in answers),
     }
 
 
