@@ -40,6 +40,7 @@ whose domain is pointed at 127.0.0.1 (DNS rebinding) cannot read the corpus.
 import math
 import os
 import secrets
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional
 
@@ -136,6 +137,7 @@ def create_app(
     register_protocol_routes(app, store, count_factory)
     register_search_routes(app, store, jobs or JobRunner(store))
     guard_hosts(app, allowed_hosts)
+    app.add_template_filter(when)
 
     @app.context_processor
     def common() -> Dict[str, Any]:
@@ -196,6 +198,7 @@ def create_app(
             query=query,
             found=found,
             link=_records_link(show, query, found),
+            sources=store.sources_found(),
             page=page,
             pages=pages,
             llm_screened=show == "disagree" or store.llm_screened(),
@@ -252,12 +255,12 @@ def create_app(
             for problem in exc.problems:
                 flash(problem, "error")
             return redirect(url_for("record", id=found["record_id"]))
-        label = f"{STAGE_LABELS[stage]}: {decision.decision}"
+        label = f"{_short_title(found)} ({STAGE_LABELS[stage]}: {decision.decision})"
         if result.applied:
-            flash(f"Saved ({label}).", "success")
+            flash(f"Saved: {label}.", "success")
         else:
-            flash(f"Already recorded ({label}).", "info")
-        target = _next_target(store, found["record_id"])
+            flash(f"Already recorded: {label}.", "info")
+        target = _next_target(store, found["record_id"], stage)
         return redirect(target)
 
     @app.errorhandler(400)
@@ -327,14 +330,37 @@ def _llm_answers(record: Dict[str, Any], show_llm: bool) -> Dict[str, Any]:
     return answers
 
 
-def _next_target(store: ReviewStore, record_id: str) -> str:
-    """Where to go after a decision: the next record to screen, if asked."""
+def _next_target(store: ReviewStore, record_id: str, stage: str) -> str:
+    """Where to go after a decision: the next record awaiting one, if asked."""
     if request.form.get("then") == "next":
-        following = store.next_to_screen(record_id)
+        following = store.next_to_screen(record_id, stage)
         if following is not None:
             return url_for("record", id=following["record_id"])
-        flash("No records left to screen.", "info")
+        left = "full-text decision" if stage == FULL_TEXT else "record"
+        flash(f"No {left}s left to screen.", "info")
     return url_for("record", id=record_id)
+
+
+def _short_title(record: Dict[str, Any], limit: int = 80) -> str:
+    """The record's title, cut to ``limit`` characters, in quotes; else its id."""
+    title = " ".join(str(record.get("title") or "").split())
+    if not title:
+        return str(record["record_id"])
+    return f"“{title if len(title) <= limit else title[: limit - 1] + '…'}”"
+
+
+def when(value: Any) -> str:
+    """A stored time as ``2026-12-20 14:36 UTC``; text that is not one, as is."""
+    text = str(value or "")
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        return text
+    if "T" not in text and " " not in text:  # a date alone stays a date
+        return text
+    if moment.tzinfo is None:
+        return moment.strftime("%Y-%m-%d %H:%M")
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
 def _int(value: Optional[str], default: int) -> int:

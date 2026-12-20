@@ -998,6 +998,9 @@ def test_web_upload_opens_full_text_screening(tmp_path: Path) -> None:
     assert pdf.mimetype == "application/pdf"
     text = client.get("/fulltext/text?id=doi:10.1000/1")
     assert b"reinforcement learning" in text.data
+    assert text.headers["Content-Type"] == "text/plain; charset=utf-8"
+    assert corpus(out)["doi:10.1000/1"]["fulltext_pages"] == 1
+    assert "text extracted (1 page)." in page  # not "1 pages" (#89)
 
 
 def test_web_fetch_and_link_report_what_happened(tmp_path: Path) -> None:
