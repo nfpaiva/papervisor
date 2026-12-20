@@ -86,6 +86,7 @@ class Card:
     heading: str
     terms: List[TermRow] = field(default_factory=list)
     count_notes: List[str] = field(default_factory=list)
+    new_query: Optional[int] = None
 
     @property
     def choice(self) -> str:
@@ -273,6 +274,7 @@ def _cards(decisions: DecisionsFile, store: ReviewStore) -> List[Card]:
             can_apply=decisions.can_apply(entry.id),
             heading=HEADINGS.get(suggestion.heading, suggestion.heading),
             count_notes=[str(note) for note in counted.get("notes") or []],
+            new_query=counted.get("new_query"),
         )
         if card.can_apply:
             card.terms = _term_rows(card, counted.get("rows") or [], store)

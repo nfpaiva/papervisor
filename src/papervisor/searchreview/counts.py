@@ -1,10 +1,15 @@
-"""How many extra results a suggested term would bring (``--count``).
+"""How many results a suggestion would bring (``--count``).
 
 For a suggestion that adds terms to a block, each query using that block is
 counted on OpenAlex as generated now, then with the block plus one term.
 The difference is how many more records the term would find, with the
-protocol's year and language filters applied. Only counts are asked for
-(one record per request), so this is cheap; results are not kept.
+protocol's year and language filters applied. For a suggestion that adds a
+query made of existing blocks, that query is counted (#66). Only counts are
+asked for (one record per request), so this is cheap; results are not kept.
+
+A count more than :data:`FAR_ABOVE` times ``max_results_per_query`` is
+noted: a search keeps only the first ``max_results_per_query`` records, so
+such a query would mostly be cut.
 """
 
 import os
@@ -18,9 +23,11 @@ from ..protocol.queries import SourceQuery, build_source_queries
 from ..search.base import SearchContext
 from ..search.http import SearchError, env_secrets, redact
 from ..search.openalex import OpenAlexConnector
-from .schema import ADD_TERMS, Suggestion
+from .schema import ADD_QUERY, ADD_TERMS, Suggestion
 
 CountFn = Callable[[SourceQuery], int]
+FAR_ABOVE = 10
+NEW_QUERY = "new"
 
 
 @dataclass
@@ -52,14 +59,23 @@ class TermCount:
 
 @dataclass
 class SuggestionCounts:
-    """The counts for one suggestion, and what could not be counted."""
+    """The counts for one suggestion, and what could not be counted.
+
+    ``new_query`` is the count of the query the suggestion adds, if it adds
+    one.
+    """
 
     rows: List[TermCount] = field(default_factory=list)
     notes: List[str] = field(default_factory=list)
+    new_query: Optional[int] = None
 
     def to_dict(self) -> Dict[str, object]:
         """A JSON-ready dict."""
-        return {"rows": [r.to_dict() for r in self.rows], "notes": list(self.notes)}
+        return {
+            "rows": [r.to_dict() for r in self.rows],
+            "notes": list(self.notes),
+            "new_query": self.new_query,
+        }
 
 
 def openalex_count(env: Optional[Mapping[str, str]] = None) -> CountFn:
@@ -83,17 +99,20 @@ def count_terms(
     env: Optional[Mapping[str, str]] = None,
     progress: Optional[ProgressFn] = None,
 ) -> Dict[str, SuggestionCounts]:
-    """Counts for every suggestion that adds terms, keyed by suggestion id.
+    """Counts for every suggestion that adds terms or a query of existing
+    blocks, keyed by suggestion id.
 
     ``progress`` is told of each count request and its answer.
     """
     counter = _Counter(protocol, count, env_secrets(dict(env or os.environ)))
     counter.progress = progress
-    return {
-        s.id: counter.suggestion(s)
-        for s in suggestions
-        if s.action == ADD_TERMS and s.terms
-    }
+    counts = {}
+    for suggestion in suggestions:
+        if suggestion.action == ADD_TERMS and suggestion.terms:
+            counts[suggestion.id] = counter.suggestion(suggestion)
+        elif suggestion.action == ADD_QUERY and suggestion.query_blocks:
+            counts[suggestion.id] = counter.new_query(suggestion)
+    return counts
 
 
 @dataclass
@@ -188,7 +207,48 @@ class _Counter:
                 continue
             for query_id in users:
                 result.rows.append(self._row(suggestion.block, term, query_id, result))
+        for row in result.rows:
+            # The term's doing only: not a query that was far above already.
+            if self._far_above(row.with_term) and not self._far_above(row.base):
+                result.notes.append(
+                    f"{row.query_id} with {row.term!r}: "
+                    + self._far_note(row.with_term or 0)
+                )
         return result
+
+    def new_query(self, suggestion: Suggestion) -> SuggestionCounts:
+        """Count the query ``suggestion`` adds, made of existing blocks."""
+        result = SuggestionCounts()
+        blocks = tuple(dict.fromkeys(suggestion.query_blocks))
+        unknown = [block for block in blocks if block not in self.protocol.blocks]
+        if unknown:
+            names = ", ".join(repr(block) for block in unknown)
+            result.notes.append(f"no block named {names}: not counted")
+            return result
+        added = replace(
+            self.protocol,
+            queries={NEW_QUERY: Composition(id=NEW_QUERY, blocks=blocks)},
+        )
+        label = "a new query of " + " AND ".join(blocks)
+        result.new_query, error = self._count(added, NEW_QUERY, label=label)
+        if error:
+            result.notes.append(f"new query: count failed: {error}")
+        if self._far_above(result.new_query):
+            result.notes.append("new query: " + self._far_note(result.new_query or 0))
+        return result
+
+    def _far_above(self, results: Optional[int]) -> bool:
+        """Whether a count is far above what a search would keep."""
+        cap = self.protocol.max_results_per_query
+        return results is not None and results > FAR_ABOVE * cap
+
+    def _far_note(self, results: int) -> str:
+        """What a count far above the cap means."""
+        cap = self.protocol.max_results_per_query
+        return (
+            f"{results:,} results on OpenAlex, far above max_results_per_query "
+            f"({cap:,}): a search would keep only the first {cap:,}"
+        )
 
     def _row(
         self, block: str, term: str, query_id: str, result: SuggestionCounts
@@ -211,11 +271,17 @@ class _Counter:
         return self.bases[query_id]
 
     def _count(
-        self, protocol: Protocol, query_id: str, term: Optional[str] = None
+        self,
+        protocol: Protocol,
+        query_id: str,
+        term: Optional[str] = None,
+        label: Optional[str] = None,
     ) -> Tuple[Optional[int], str]:
         """The OpenAlex count of one query, or None and why it failed.
 
-        ``term`` is the term added to the query, for the progress line.
+        ``term`` is the term added to the query, and ``label`` what is
+        counted when it is not a query of the protocol, for the progress
+        line.
         """
         # Only this query: another (a raw one) may have no OpenAlex string.
         alone = replace(protocol, queries={query_id: protocol.queries[query_id]})
@@ -226,15 +292,21 @@ class _Counter:
             result = self.count(query)
         except (SearchError, ValueError, OSError) as exc:
             error = redact(f"{type(exc).__name__}: {exc}", self.secrets)
-        self._tell(query_id, term, result, error)
+        self._tell(query_id, term, result, error, label)
         return result, error
 
     def _tell(
-        self, query_id: str, term: Optional[str], result: Optional[int], error: str
+        self,
+        query_id: str,
+        term: Optional[str],
+        result: Optional[int],
+        error: str,
+        label: Optional[str] = None,
     ) -> None:
         """Report one count request and its answer."""
         self.requests += 1
         what = f"{query_id} with {term!r}" if term else f"{query_id} as it is"
+        what = label or what
         answer = f"failed: {error}" if result is None else f"{result} results"
         emit(
             self.progress,

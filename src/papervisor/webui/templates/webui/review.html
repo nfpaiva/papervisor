@@ -57,6 +57,8 @@
     {% if queries %}<p class="muted">Per query: the extra results the term would bring on OpenAlex, then the count now → with the term.</p>{% endif %}
     {% for note in card.count_notes %}<p class="muted">{{ note }}</p>{% endfor %}
     {% else %}
+    {% if card.new_query is not none %}<p>As a new query, on OpenAlex: <strong>{{ "{:,}".format(card.new_query) }}</strong> results.</p>{% endif %}
+    {% for note in card.count_notes %}<p class="muted">{{ note }}</p>{% endfor %}
     <p class="muted">papervisor cannot apply this suggestion: if you accept it, change <code>protocol.yaml</code> yourself.</p>
     {% endif %}
 

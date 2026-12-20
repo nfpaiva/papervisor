@@ -22,8 +22,13 @@ HEADINGS: Dict[str, str] = {
     "source_syntax": "Source-specific syntax",
 }
 PRIORITIES = ("high", "medium", "low")
-ADD_TERMS, REMOVE_TERMS, OTHER = "add_terms", "remove_terms", "other"
-ACTIONS = (ADD_TERMS, REMOVE_TERMS, OTHER)
+ADD_TERMS, REMOVE_TERMS, ADD_QUERY, OTHER = (
+    "add_terms",
+    "remove_terms",
+    "add_query",
+    "other",
+)
+ACTIONS = (ADD_TERMS, REMOVE_TERMS, ADD_QUERY, OTHER)
 
 _TEXT = {"type": "string"}
 SUGGESTION_SCHEMA: Dict[str, Any] = {
@@ -38,6 +43,7 @@ SUGGESTION_SCHEMA: Dict[str, Any] = {
         "action": {"type": "string", "enum": list(ACTIONS)},
         "block": _TEXT,
         "terms": {"type": "array", "items": _TEXT},
+        "query_blocks": {"type": "array", "items": _TEXT},
     },
     "required": [
         "heading",
@@ -49,6 +55,7 @@ SUGGESTION_SCHEMA: Dict[str, Any] = {
         "action",
         "block",
         "terms",
+        "query_blocks",
     ],
     "additionalProperties": False,
 }
@@ -66,7 +73,8 @@ REVIEW_SCHEMA: Dict[str, Any] = {
 @dataclass
 class Suggestion:
     """One suggested change; ``block`` and ``terms`` say which terms to add or
-    remove, for ``add_terms`` and ``remove_terms``."""
+    remove, for ``add_terms`` and ``remove_terms``, and ``query_blocks`` the
+    existing blocks a new query ANDs, for ``add_query``."""
 
     id: str
     heading: str
@@ -78,6 +86,7 @@ class Suggestion:
     action: str = OTHER
     block: str = ""
     terms: List[str] = field(default_factory=list)
+    query_blocks: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         """A JSON-ready dict."""
@@ -92,6 +101,7 @@ class Suggestion:
             "action": self.action,
             "block": self.block,
             "terms": list(self.terms),
+            "query_blocks": list(self.query_blocks),
         }
 
 
@@ -136,9 +146,12 @@ def _suggestion(item: Any, number: int) -> Suggestion:
     texts = ("target", "change", "reason", "yaml_edit", "block")
     if not all(isinstance(item[name], str) for name in texts):
         raise LLMError(f"{where}: {', '.join(texts)} must be text")
-    terms = item["terms"]
-    if not isinstance(terms, list) or not all(isinstance(t, str) for t in terms):
-        raise LLMError(f"{where}: terms must be a list of text")
+    terms, blocks = item["terms"], item["query_blocks"]
+    for name, values in (("terms", terms), ("query_blocks", blocks)):
+        if not isinstance(values, list) or not all(
+            isinstance(value, str) for value in values
+        ):
+            raise LLMError(f"{where}: {name} must be a list of text")
     return Suggestion(
         id=f"S{number}",
         heading=item["heading"],
@@ -150,6 +163,7 @@ def _suggestion(item: Any, number: int) -> Suggestion:
         action=item["action"],
         block=item["block"].strip(),
         terms=[t.strip() for t in terms if t.strip()],
+        query_blocks=[b.strip() for b in blocks if b.strip()],
     )
 
 
