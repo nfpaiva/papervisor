@@ -11,6 +11,8 @@ from typing import Iterable, Optional
 
 CHARS_PER_TOKEN = 4
 OUTPUT_TOKENS_PER_RECORD = 400
+# A full-text answer also quotes its evidence.
+OUTPUT_TOKENS_PER_FULL_TEXT = 1000
 # USD per million tokens (input, output), as listed in December 2026.
 PRICES = {
     "claude-opus-5-5": (4.00, 20.00),
@@ -29,11 +31,16 @@ class Estimate:
     cost: Optional[float]
 
 
-def estimate(model: str, system: str, users: Iterable[str]) -> Estimate:
+def estimate(
+    model: str,
+    system: str,
+    users: Iterable[str],
+    output_per_record: int = OUTPUT_TOKENS_PER_RECORD,
+) -> Estimate:
     """Estimate a run that sends ``system`` with each of ``users``."""
     texts = list(users)
     input_tokens = sum(_tokens(system) + _tokens(user) for user in texts)
-    output_tokens = OUTPUT_TOKENS_PER_RECORD * len(texts)
+    output_tokens = output_per_record * len(texts)
     price = PRICES.get(model)
     cost = None
     if price is not None:

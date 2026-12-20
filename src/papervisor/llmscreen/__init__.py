@@ -1,4 +1,5 @@
-"""An LLM as a second screener of titles and abstracts; the person decides (#49)."""
+"""An LLM as a second screener of titles and abstracts (#49) and of full
+texts (#50); the person decides."""
 
 from .cost import Estimate, estimate
 from .prompt import PROMPT_VERSION, system_prompt, title_only, user_content

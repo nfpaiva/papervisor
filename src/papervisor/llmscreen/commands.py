@@ -1,4 +1,5 @@
-"""``papervisor screen``: an LLM screens titles and abstracts; you decide."""
+"""``papervisor screen``: an LLM screens titles and abstracts, or full
+texts with ``--stage full_text``; you decide."""
 
 import argparse
 import sys
@@ -6,27 +7,31 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from ..corpus.screening import STAGES, TITLE_ABSTRACT
+from ..corpus.screening import FULL_TEXT, STAGES, TITLE_ABSTRACT
 from ..llm import DEFAULT_MODEL, EFFORTS, ClaudeClient, LLMClient
 from ..protocol.loader import load_protocol
 from ..protocol.model import Protocol
-from .cost import OUTPUT_TOKENS_PER_RECORD, estimate
-from .prompt import system_prompt, user_content
+from .cost import OUTPUT_TOKENS_PER_FULL_TEXT, OUTPUT_TOKENS_PER_RECORD, estimate
+from .fulltext import REASONS
 from .report import STAGE_NAMES, write_report
 from .runner import (
     DEFAULT_EFFORT,
     DEFAULT_WORKERS,
     LLM_SCREEN,
+    NO_REMOTE_FULLTEXT,
     RESPONSES,
+    ScreeningError,
     ScreenResult,
     ScreenSettings,
     Selection,
+    build_request,
     plan_screening,
     run_screening,
 )
 
 MAX_WORKERS = 16
 ERRORS_SHOWN = 10
+DRY_RUN_TEXT_SHOWN = 3000
 PROGRESS_EVERY = 10
 
 
@@ -39,8 +44,8 @@ def register_screen_parser(subparsers: Any) -> None:
     """Add the ``screen`` command."""
     parser = subparsers.add_parser(
         "screen",
-        help="Let an LLM screen titles and abstracts as a second screener; "
-        "you decide",
+        help="Let an LLM screen titles and abstracts (or full texts) as a "
+        "second screener; you decide",
     )
     parser.add_argument("--protocol", required=True, help="Review protocol YAML file")
     parser.add_argument(
@@ -54,6 +59,19 @@ def register_screen_parser(subparsers: Any) -> None:
         choices=EFFORTS,
         default=DEFAULT_EFFORT,
         help=f"How hard the model works (default {DEFAULT_EFFORT})",
+    )
+    parser.add_argument(
+        "--stage",
+        choices=STAGES,
+        default=TITLE_ABSTRACT,
+        help=f"What to screen: titles and abstracts ({TITLE_ABSTRACT}, the "
+        f"default) or extracted full texts ({FULL_TEXT})",
+    )
+    parser.add_argument(
+        "--allow-remote-fulltext",
+        action="store_true",
+        help=f"With --stage {FULL_TEXT}: send the full texts to the online "
+        "model. Check first that the papers' licences allow it",
     )
     parser.add_argument(
         "--workers",
@@ -134,13 +152,17 @@ def run_screen_command(args: argparse.Namespace) -> int:
         workers=args.workers,
         limit=args.limit,
         redo=args.redo,
+        stage=args.stage,
+        allow_remote_fulltext=args.allow_remote_fulltext,
     )
     try:
         protocol = load_protocol(args.protocol)
         if args.dry_run:
             selection = plan_screening(protocol, Path(args.out), settings)
-            _print_plan(protocol, settings, selection)
+            _print_plan(protocol, settings, selection, Path(args.out))
             return 0
+        if args.stage == FULL_TEXT and not args.allow_remote_fulltext:
+            raise ScreeningError(NO_REMOTE_FULLTEXT)  # before any client is made
         result = run_screening(
             protocol,
             Path(args.protocol),
@@ -156,27 +178,51 @@ def run_screen_command(args: argparse.Namespace) -> int:
 
 
 def _print_plan(
-    protocol: Protocol, settings: ScreenSettings, selection: Selection
+    protocol: Protocol, settings: ScreenSettings, selection: Selection, out_dir: Path
 ) -> None:
     """Show what a run would send, and roughly what it would cost."""
-    system = system_prompt(protocol)
-    users = [user_content(record) for record in selection.todo]
+    full_text = settings.stage == FULL_TEXT
+    requests = [
+        build_request(protocol, record, settings, out_dir) for record in selection.todo
+    ]
+    users = [request.user for request in requests]
     print(f"Model: {settings.model} (effort {settings.effort})")
     print(
         f"Records to screen: {len(users)} of {selection.screenable} "
         f"({selection.answered_before} already answered by this model)"
     )
-    print("\n--- system (the same for every record) ---\n" + system)
-    if users:
-        print("\n--- user (the first record) ---\n" + users[0])
-    rough = estimate(settings.model, system, users)
+    _print_not_screened(selection)
+    if requests:
+        print("\n--- system (the same for every record) ---\n" + requests[0].system)
+        shown = users[0]
+        if full_text and len(shown) > DRY_RUN_TEXT_SHOWN:
+            left = len(shown) - DRY_RUN_TEXT_SHOWN
+            shown = shown[:DRY_RUN_TEXT_SHOWN] + f"\n[... {left:,} more characters]"
+        print("\n--- user (the first record) ---\n" + shown)
+    per_record = OUTPUT_TOKENS_PER_FULL_TEXT if full_text else OUTPUT_TOKENS_PER_RECORD
+    system = requests[0].system if requests else ""
+    rough = estimate(settings.model, system, users, per_record)
     cost = f", about ${rough.cost:.2f}" if rough.cost is not None else ""
     print(
         f"\nRough estimate: {rough.input_tokens:,} input and "
         f"{rough.output_tokens:,} output tokens{cost} (assuming "
-        f"{OUTPUT_TOKENS_PER_RECORD} output tokens a record)."
+        f"{per_record} output tokens a record)."
     )
+    if full_text and not settings.allow_remote_fulltext:
+        print(f"To send them: {NO_REMOTE_FULLTEXT}.")
     print("Nothing was sent (dry run).")
+
+
+def _print_not_screened(selection: Selection) -> None:
+    """List the records whose full text cannot be sent, by reason."""
+    for reason, text in REASONS.items():
+        ids = [i for i, why in selection.not_screened.items() if why == reason]
+        if ids:
+            print(f"Not screened, {text}: {len(ids)}")
+            for record_id in ids[:ERRORS_SHOWN]:
+                print(f"  {record_id}")
+            if len(ids) > ERRORS_SHOWN:
+                print(f"  ... and {len(ids) - ERRORS_SHOWN} more")
 
 
 def _progress(result: ScreenResult) -> None:
@@ -201,6 +247,12 @@ def _report(result: ScreenResult) -> int:
         print(f"  {record_id}: {error}")
     if result.errors:
         print("Rerun the command to retry the records with errors.")
+    _print_not_screened(selection)
+    if result.flagged:
+        print(
+            f"Flagged: {len(result.flagged)} answers have a quote that is not "
+            "in the text, is on another page, or is missing. Read them with care."
+        )
     if result.missing:
         print(f"Not in the corpus any more: {', '.join(result.missing)}")
     if result.usage:
