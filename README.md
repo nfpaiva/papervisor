@@ -281,6 +281,8 @@ papervisor web --protocol path/to/protocol.yaml --out ~/reviews/my_review
 papervisor screen-report --protocol path/to/protocol.yaml --out ~/reviews/my_review
 ```
 
+To try this on a review you already have, follow the [tutorial](docs/tutorial-llm-screener.md), from writing the criteria to reading kappa and recall, for titles and abstracts and then for full texts.
+
 Many reviews have two people screen every record and settle their disagreements. Here one of the two is an LLM, so it adds a check instead of replacing a person: it can catch records excluded too quickly, and it never decides a record. This follows the 2025 position of Cochrane, the Campbell Collaboration, JBI and CEE on AI in evidence synthesis: the reviewers stay accountable for every decision and report the tool's use.
 
 - **Criteria:** list the inclusion and exclusion criteria under `criteria` in the protocol, each a code (`IC1`, `EC2`...) and one sentence (see [the example](examples/protocol.example.yaml)). The LLM screens against that text, and every answer records its `criteria_version`, which changes whenever the wording does.
