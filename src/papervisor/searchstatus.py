@@ -36,7 +36,10 @@ class Cell:
 
     ``status`` is how its latest run ended (``not_run`` if none did);
     ``records`` and ``run_id`` are those of the latest run that ended well,
-    and ``previous`` the count of the good run before that one.
+    and ``previous`` the count of the good run before that one. Of that
+    latest good run too: ``available``, how many records the source said it
+    has, and ``term_match``, how many of the records contain the query's
+    terms (#67), when the run kept them.
     """
 
     query_id: str
@@ -48,6 +51,8 @@ class Cell:
     run_id: Optional[str] = None
     edited: bool = False
     capped: bool = False
+    available: Optional[int] = None
+    term_match: Optional[Dict[str, Any]] = None
 
     @property
     def failed(self) -> bool:
@@ -164,6 +169,9 @@ def _cell(query: SourceQuery, entries: List[Tuple[str, Dict[str, Any]]]) -> Cell
         cell.previous = int(good[-2][1].get("records") or 0)
     cell.edited = _edited(entry, query)
     cell.capped = _capped(entry, cell.records, query)
+    cell.available = entry.get("total_available")
+    match = entry.get("term_match")
+    cell.term_match = dict(match) if isinstance(match, dict) else None
     return cell
 
 

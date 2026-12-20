@@ -415,6 +415,7 @@ def _suggestion(data: Mapping[str, Any]) -> Suggestion:
         action=str(data.get("action") or ""),
         block=str(data.get("block") or ""),
         terms=[str(term) for term in data.get("terms") or []],
+        query_blocks=[str(block) for block in data.get("query_blocks") or []],
     )
 
 

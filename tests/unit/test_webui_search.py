@@ -26,6 +26,9 @@ class NoLookup:
     def openalex(self, seed: Seed) -> LookedUp:
         return LookedUp(indexed=False)
 
+    def arxiv(self, seed: Seed) -> LookedUp:
+        return LookedUp(indexed=False)
+
     def semantic_scholar(self, seed: Seed) -> LookedUp:
         return LookedUp(indexed=False)
 

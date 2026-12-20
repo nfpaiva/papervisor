@@ -1,9 +1,14 @@
 """Looking up a missed paper on the sources themselves.
 
 OpenAlex gives the paper's title, abstract, year and language, which explain
-a miss, and tells whether OpenAlex indexes it at all. Semantic Scholar, on
-request, tells the same about itself. Both reuse snowballing's lookups: by
-DOI, then arXiv id (Semantic Scholar), then exact title.
+a miss, and tells whether OpenAlex indexes it at all. Semantic Scholar tells
+the same about itself. Both reuse snowballing's lookups: by DOI, then arXiv
+id (Semantic Scholar), then exact title. arXiv is asked by arXiv id (read
+from arXiv's own DOI), else by exact title.
+
+OpenAlex has some papers without their abstract (many arXiv preprints), so
+the seed check asks arXiv and Semantic Scholar for an abstract it still
+lacks (#66).
 """
 
 import json
@@ -11,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any, List, Mapping, Optional, Protocol
 
 from ..protocol.model import Seed
+from ..search.arxiv import ArxivConnector
 from ..search.base import Page, SearchContext
 from ..search.http import SearchError, env_secrets, redact
 from ..snowball.sources import (
@@ -18,6 +24,7 @@ from ..snowball.sources import (
     OpenAlexCitations,
     SemanticScholarCitations,
     Work,
+    title_matches,
 )
 
 
@@ -38,10 +45,14 @@ class Found:
 
 
 class SeedLookup(Protocol):
-    """Finds a paper on OpenAlex and, optionally, on Semantic Scholar."""
+    """Finds a paper on OpenAlex, on arXiv and on Semantic Scholar."""
 
     def openalex(self, seed: Seed) -> Found:
         """Find ``seed`` on OpenAlex."""
+        ...  # pragma: no cover
+
+    def arxiv(self, seed: Seed) -> Found:
+        """Find ``seed`` on arXiv."""
         ...  # pragma: no cover
 
     def semantic_scholar(self, seed: Seed) -> Found:
@@ -57,12 +68,14 @@ class ApiLookup:
         env: Mapping[str, str],
         openalex: Optional[OpenAlexCitations] = None,
         semantic_scholar: Optional[SemanticScholarCitations] = None,
+        arxiv: Optional[ArxivConnector] = None,
     ) -> None:
         """Use the given sources, or new ones with their default rate limits."""
         self.context = SearchContext(env=env)
         self.secrets = env_secrets(env)
         self._openalex = openalex or OpenAlexCitations()
         self._semantic_scholar = semantic_scholar or SemanticScholarCitations()
+        self._arxiv = arxiv or ArxivConnector()
 
     def openalex(self, seed: Seed) -> Found:
         """Find ``seed`` on OpenAlex, with its language."""
@@ -76,6 +89,18 @@ class ApiLookup:
             found.language = _openalex_language(lookup.pages, work_id)
         return found
 
+    def arxiv(self, seed: Seed) -> Found:
+        """Find ``seed`` on arXiv: by its arXiv id, else by exact title."""
+        work = _work(seed)
+        if not work.arxiv_id and not work.title:
+            return Found(indexed=False)
+        try:
+            page = self._arxiv.find(work.arxiv_id, work.title)
+        except (SearchError, ValueError, OSError) as exc:
+            return self._failed(exc)
+        records = (r for r in page.records if work.arxiv_id or title_matches(r, work))
+        return _found(Lookup(record=next(records, None), pages=[page]))
+
     def semantic_scholar(self, seed: Seed) -> Found:
         """Find ``seed`` on Semantic Scholar."""
         try:
@@ -88,6 +113,11 @@ class ApiLookup:
         return Found(
             indexed=None, error=redact(f"{type(exc).__name__}: {exc}", self.secrets)
         )
+
+
+def on_arxiv(seed: Seed) -> bool:
+    """Whether arXiv is worth asking: the paper has an arXiv id, or no DOI."""
+    return bool(_work(seed).arxiv_id or (not seed.doi and seed.title))
 
 
 def _work(seed: Seed) -> Work:

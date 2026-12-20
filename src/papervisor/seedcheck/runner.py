@@ -7,7 +7,10 @@ results of every query and source (see :mod:`.results`) by dedupe's rules:
 the same DOI, else the same title (three words or more), of any year when
 the paper gives none. A paper no search found is explained where possible
 (see :mod:`.explain`), from the corpus record snowballing may have added and
-from OpenAlex.
+from OpenAlex. Its abstract, which the block-by-block reasons test, is
+looked for in the corpus, then on OpenAlex, then on arXiv (for a paper with
+an arXiv id, or without a DOI), then on Semantic Scholar: the first that
+has one (#66).
 """
 
 from dataclasses import dataclass, field
@@ -16,10 +19,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ..dedupe.corpus import CORPUS_JSONL, read_jsonl
 from ..progress import LOOKUP, STEP, ProgressFn, emit
-from ..protocol.model import OPENALEX, SEMANTIC_SCHOLAR, Protocol, Seed
+from ..protocol.model import ARXIV, OPENALEX, SEMANTIC_SCHOLAR, Protocol, Seed
 from ..snowball.identity import Known
 from .explain import Metadata, Reason, explain
-from .lookup import Found, SeedLookup
+from .lookup import Found, SeedLookup, on_arxiv
 from .results import Column, latest_results
 
 VALIDATION, SEEDS = "validation", "seeds"
@@ -101,8 +104,10 @@ def run_seed_check(
     """Run the check on ``out_dir``'s search runs.
 
     ``lookup`` (None: offline) explains misses with OpenAlex's metadata and
-    indexing; ``semantic_scholar`` also asks Semantic Scholar whether it
-    indexes a missed paper, when it is one of the protocol's sources.
+    indexing, and asks arXiv and Semantic Scholar for an abstract OpenAlex
+    lacks; ``semantic_scholar`` asks Semantic Scholar about every missed
+    paper, to tell whether it indexes it, when it is one of the protocol's
+    sources.
     ``progress`` is told when the results are read and of each lookup.
     """
     out_dir = Path(out_dir)
@@ -144,6 +149,8 @@ class _Asked:
             answer = f"failed: {found.error}"
         else:
             answer = "indexed" if found.indexed else "not indexed"
+            if found.indexed and not found.abstract:
+                answer += ", no abstract"
         emit(
             self.progress,
             LOOKUP,
@@ -205,10 +212,17 @@ def _explain(
         asked.tell(paper, OPENALEX, found)
         _note_lookup(paper, protocol, OPENALEX, found)
         _fill(meta, found, OPENALEX)
-        if asked.semantic_scholar and SEMANTIC_SCHOLAR in protocol.sources:
+        if not meta.abstract and on_arxiv(paper.seed):
+            found = lookup.arxiv(paper.seed)
+            asked.tell(paper, ARXIV, found)
+            _note_lookup(paper, protocol, ARXIV, found)
+            _fill(meta, found, ARXIV)
+        indexing = asked.semantic_scholar and SEMANTIC_SCHOLAR in protocol.sources
+        if indexing or not meta.abstract:
             found = lookup.semantic_scholar(paper.seed)
             asked.tell(paper, SEMANTIC_SCHOLAR, found)
             _note_lookup(paper, protocol, SEMANTIC_SCHOLAR, found)
+            _fill(meta, found, SEMANTIC_SCHOLAR)
     seed = paper.seed
     _fill(meta, Found(indexed=True, title=seed.title, year=seed.year), "protocol")
     paper.meta = meta

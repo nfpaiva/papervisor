@@ -11,6 +11,7 @@ import yaml
 from papervisor.cli import main
 from papervisor.protocol import Protocol, Seed, build_source_queries, parse_protocol
 from papervisor.search import PoliteClient, SearchError
+from papervisor.search.arxiv import ArxivConnector
 from papervisor.seedcheck import (
     ApiLookup,
     Found,
@@ -25,6 +26,8 @@ from papervisor.seedcheck import (
     to_markdown,
 )
 from papervisor.snowball import OpenAlexCitations
+
+from .test_search_connectors import FIXTURES, client_for
 
 NOW = datetime(2026, 12, 14, 12, 0, 0, tzinfo=timezone.utc)
 Q1_OA, Q1_S2 = "q1/openalex", "q1/semantic_scholar"
@@ -93,13 +96,17 @@ def write_run(
 
 
 class FakeLookup:
-    """Canned OpenAlex and Semantic Scholar answers; records the calls."""
+    """Canned OpenAlex, arXiv and Semantic Scholar answers; records the calls."""
 
     def __init__(
-        self, openalex: Optional[Found] = None, s2: Optional[Found] = None
+        self,
+        openalex: Optional[Found] = None,
+        s2: Optional[Found] = None,
+        arxiv: Optional[Found] = None,
     ) -> None:
         self.answers = {
             "openalex": openalex or Found(indexed=False),
+            "arxiv": arxiv or Found(indexed=False),
             "semantic_scholar": s2 or Found(indexed=False),
         }
         self.calls: List[Tuple[str, Seed]] = []
@@ -107,6 +114,10 @@ class FakeLookup:
     def openalex(self, seed: Seed) -> Found:
         self.calls.append(("openalex", seed))
         return self.answers["openalex"]
+
+    def arxiv(self, seed: Seed) -> Found:
+        self.calls.append(("arxiv", seed))
+        return self.answers["arxiv"]
 
     def semantic_scholar(self, seed: Seed) -> Found:
         self.calls.append(("semantic_scholar", seed))
@@ -443,10 +454,14 @@ def test_found_papers_are_not_looked_up(tmp_path: Path) -> None:
 
 
 def test_semantic_scholar_is_asked_only_on_request(tmp_path: Path) -> None:
-    """``semantic_scholar`` adds its indexing, when it is a protocol source."""
+    """``semantic_scholar`` adds its indexing, when it is a protocol source.
+    Without it, a paper whose abstract is known costs no such request."""
     protocol = parse_protocol(protocol_data(validation=["10.1000/known.one"]))
     write_run(tmp_path, "20260101T000000Z", protocol, {Q1_OA: [], Q1_S2: []})
-    lookup = FakeLookup(openalex=Found(indexed=True), s2=Found(indexed=False))
+    lookup = FakeLookup(
+        openalex=Found(indexed=True, abstract="We route calls."),
+        s2=Found(indexed=False),
+    )
     plain = run_seed_check(protocol, tmp_path, lookup=lookup).missed[0]
     assert plain.indexed == {"openalex": True}
     asked = run_seed_check(protocol, tmp_path, lookup, semantic_scholar=True)
@@ -465,11 +480,109 @@ def test_a_failed_lookup_is_a_note_not_an_answer(tmp_path: Path) -> None:
     write_run(tmp_path, "20260101T000000Z", protocol, {Q1_OA: []})
     lookup = FakeLookup(openalex=Found(indexed=None, error="SearchError: down"))
     paper = run_seed_check(protocol, tmp_path, lookup=lookup).missed[0]
-    assert paper.indexed == {}
+    assert "openalex" not in paper.indexed
     assert paper.notes == ["openalex lookup failed: SearchError: down"]
     assert "- note: openalex lookup failed: SearchError: down" in to_markdown(
         run_seed_check(protocol, tmp_path, lookup=lookup)
     )
+
+
+# --- the abstract of a missed paper (#66) -------------------------------------
+
+ARXIV_DOI = "10.48550/arxiv.2305.08594"
+
+
+def test_an_arxiv_preprint_gets_its_abstract_from_arxiv(tmp_path: Path) -> None:
+    """OpenAlex has the preprint without an abstract: arXiv is asked, and the
+    reasons then test the abstract, block by block."""
+    protocol = parse_protocol(protocol_data(validation=[ARXIV_DOI]))
+    write_run(tmp_path, "20260101T000000Z", protocol, {Q1_OA: [], Q1_S2: []})
+    lookup = FakeLookup(
+        openalex=Found(indexed=True, title="Pairing customers and agents"),
+        arxiv=Found(indexed=True, abstract="We use machine learning to pair them."),
+    )
+    paper = run_seed_check(protocol, tmp_path, lookup=lookup).missed[0]
+    assert [source for source, _ in lookup.calls] == ["openalex", "arxiv"]
+    assert paper.meta is not None
+    assert paper.meta.abstract == "We use machine learning to pair them."
+    assert paper.meta.origins == ["openalex", "arxiv"]
+    assert [r.text for r in paper.reasons] == [
+        "block 'setting': none of its terms is in the title or abstract"
+    ]
+    # arXiv is not one of the protocol's sources: its answer is no indexing.
+    assert paper.indexed == {"openalex": True}
+
+
+def test_without_arxiv_semantic_scholar_is_asked_for_the_abstract(
+    tmp_path: Path,
+) -> None:
+    """A DOI that is not arXiv's skips arXiv; a title without DOI tries it
+    first. Semantic Scholar is asked while no abstract is known."""
+    protocol = parse_protocol(protocol_data())
+    write_run(tmp_path, "20260101T000000Z", protocol, {Q1_OA: [], Q1_S2: []})
+    lookup = FakeLookup(
+        openalex=Found(indexed=True),
+        s2=Found(indexed=True, abstract="Call center staffing with AI."),
+    )
+    with_doi, by_title = run_seed_check(protocol, tmp_path, lookup=lookup).missed
+    asked = [(source, seed.doi) for source, seed in lookup.calls]
+    assert asked == [
+        ("openalex", "10.1000/known.one"),
+        ("semantic_scholar", "10.1000/known.one"),
+        ("openalex", None),
+        ("arxiv", None),
+        ("semantic_scholar", None),
+    ]
+    for paper in (with_doi, by_title):
+        assert paper.meta is not None
+        assert paper.meta.abstract == "Call center staffing with AI."
+        assert "semantic_scholar" in paper.meta.origins
+        assert paper.indexed == {"openalex": True, "semantic_scholar": True}
+    assert kinds(with_doi.reasons) == ["unknown"]
+
+
+def test_an_abstract_in_the_corpus_costs_no_extra_lookup(tmp_path: Path) -> None:
+    """The corpus is read first; only OpenAlex is then asked (for indexing)."""
+    protocol = parse_protocol(protocol_data(validation=[ARXIV_DOI]))
+    write_run(tmp_path, "20260101T000000Z", protocol, {Q1_OA: [], Q1_S2: []})
+    corpus = record("Pairing", doi=ARXIV_DOI, abstract="From snowballing.")
+    (tmp_path / "corpus.jsonl").write_text(json.dumps(corpus) + "\n", "utf-8")
+    lookup = FakeLookup(arxiv=Found(indexed=True, abstract="Never asked for."))
+    paper = run_seed_check(protocol, tmp_path, lookup=lookup).missed[0]
+    assert [source for source, _ in lookup.calls] == ["openalex"]
+    assert paper.meta is not None and paper.meta.abstract == "From snowballing."
+
+
+def test_arxiv_is_asked_by_id_else_by_exact_title() -> None:
+    """An arXiv DOI gives the id to ask for; a title must match exactly."""
+    feed = (FIXTURES / "arxiv_page1.xml").read_bytes()
+    title = (
+        "Improving Customer Experience in Call Centers with Intelligent "
+        "Customer-Agent Pairing"
+    )
+    client, session = client_for([feed, feed, feed])
+    lookup = ApiLookup(env={}, arxiv=ArxivConnector(client))
+    by_id = lookup.arxiv(Seed(doi=ARXIV_DOI))
+    assert session.calls[0]["params"] == {"id_list": "2305.08594", "max_results": 1}
+    assert by_id.indexed and by_id.title == title and by_id.year == 2023
+    assert by_id.abstract and by_id.abstract.startswith("Customer experience plays")
+    by_title = lookup.arxiv(Seed(title=title.upper()))
+    assert session.calls[1]["params"]["search_query"] == (
+        'ti:"improving customer experience in call centers with intelligent '
+        'customer agent pairing"'
+    )
+    assert by_title.abstract == by_id.abstract
+    assert lookup.arxiv(Seed(title="Improving Customer Experience")).indexed is False
+    # Neither an arXiv id nor a title: nothing to ask with.
+    assert lookup.arxiv(Seed(doi="10.1000/x")).indexed is False
+    assert len(session.calls) == 3
+
+
+def test_an_arxiv_error_is_returned_not_raised() -> None:
+    """A feed that cannot be read is an unknown answer with the reason."""
+    client, _ = client_for([b"<feed"])
+    found = ApiLookup(env={}, arxiv=ArxivConnector(client)).arxiv(Seed(doi=ARXIV_DOI))
+    assert found.indexed is None and "malformed XML" in (found.error or "")
 
 
 # --- live lookups over canned HTTP --------------------------------------------
@@ -611,7 +724,12 @@ def test_cli_uses_openalex_unless_offline(
     assert run_cli(monkeypatch, *argv, "--offline") == 0
     assert made == []
     assert run_cli(monkeypatch, *argv) == 0
-    assert [source for source, _ in made[0].calls] == ["openalex"]
+    # The paper missed has a title and no DOI, and no abstract was found.
+    assert [source for source, _ in made[0].calls] == [
+        "openalex",
+        "arxiv",
+        "semantic_scholar",
+    ]
     assert "not found on openalex by DOI or title (openalex)" in capsys.readouterr().out
 
 
@@ -652,11 +770,14 @@ def test_progress_reports_each_lookup(tmp_path: Path) -> None:
     lookup = FakeLookup(openalex=Found(indexed=None, error="SearchError: down"))
     events: List[Any] = []
     run_seed_check(protocol, tmp_path, lookup=lookup, progress=events.append)
-    assert [e.kind for e in events] == ["step", "lookup"]
+    assert [e.kind for e in events] == ["step", "lookup", "lookup"]
     assert events[1].message == (
         "  lookup 1: openalex, doi:10.1000/known.one ... failed: SearchError: down"
     )
     assert events[1].data["source"] == "openalex"
+    assert events[2].message == (
+        "  lookup 2: semantic_scholar, doi:10.1000/known.one ... not indexed"
+    )
 
 
 def test_cli_progress_goes_to_stderr_unless_quiet(

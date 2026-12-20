@@ -106,6 +106,19 @@ def test_counts_show_per_term_and_query(tmp_path: Path) -> None:
     assert "&#39;Contact Center&#39; not counted" in html
 
 
+def test_a_suggested_query_shows_its_count(tmp_path: Path) -> None:
+    """A suggestion papervisor cannot apply still shows what was counted."""
+    client, reviewed = app_for(tmp_path)
+    run_json = reviewed.run_dir / "run.json"
+    run = json.loads(run_json.read_text("utf-8"))
+    counted = {"rows": [], "notes": ["new query: far above"], "new_query": 340000}
+    run["counts"] = {"S3": counted}
+    run_json.write_text(json.dumps(run), "utf-8")
+    html = page(client, "/review", name=NAME)
+    assert "As a new query, on OpenAlex: <strong>340,000</strong> results." in html
+    assert "new query: far above" in html
+
+
 def test_saving_writes_the_decisions_and_not_the_protocol(tmp_path: Path) -> None:
     """Some terms of one, all of another, a note and a change made by hand."""
     client, reviewed = app_for(tmp_path)

@@ -43,6 +43,7 @@ def suggestion(action: str, block: str, terms: List[str]) -> Dict[str, Any]:
         "action": action,
         "block": block,
         "terms": terms,
+        "query_blocks": [],
     }
 
 

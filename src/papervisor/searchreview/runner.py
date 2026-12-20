@@ -53,6 +53,7 @@ class ReviewSettings:
     model: str = DEFAULT_MODEL
     effort: str = DEFAULT_EFFORT
     missed: bool = True
+    sample: bool = True
 
 
 @dataclass
@@ -75,7 +76,7 @@ def build_request(
     return LLMRequest(
         model=settings.model,
         system=SYSTEM_PROMPT,
-        user=user_content(protocol, out_dir, settings.missed),
+        user=user_content(protocol, out_dir, settings.missed, settings.sample),
         schema=REVIEW_SCHEMA,
         effort=settings.effort,
     )
@@ -94,7 +95,7 @@ def run_search_review(
     """Ask for the review, and write the run, the report and the decisions.
 
     ``count`` (None: no counts) counts on OpenAlex the results each
-    suggested term would add. A failed request or an unusable answer is
+    suggested term would add, and those of each suggested query. A failed request or an unusable answer is
     recorded in run.json and returned as ``error``; nothing else is written.
     ``progress`` is told when the request is sent, when the answer arrives
     and of each count request.
@@ -128,7 +129,7 @@ def run_search_review(
         _write_run(run_dir, run)
         return result
     if count is not None:
-        emit(progress, STEP, "Counting the suggested terms on OpenAlex ...")
+        emit(progress, STEP, "Counting the suggestions on OpenAlex ...")
         result.counts = count_terms(
             protocol, result.review.suggestions, count, progress=progress
         )
@@ -160,6 +161,7 @@ def _run_record(
 ) -> Dict[str, Any]:
     """run.json before the answer: what was asked, of which model."""
     missed = len(missed_papers(out_dir)) if settings.missed else 0
+    results = json.loads(request.user).get("search_results") or []
     return {
         "kind": SEARCH_REVIEW,
         "papervisor_version": __version__,
@@ -170,6 +172,8 @@ def _run_record(
         "max_tokens": request.max_tokens,
         "prompt_version": PROMPT_VERSION,
         "missed_papers_sent": missed,
+        "search_results_sent": len(results),
+        "sample_titles_sent": sum(len(r.get("sample_titles") or []) for r in results),
         "request": {
             "system": request.system,
             "user": request.user,

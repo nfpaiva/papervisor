@@ -13,6 +13,7 @@ from typing import Any, Dict, Iterator, List, Optional
 
 from defusedxml import ElementTree
 
+from ..identifiers import normalize_title
 from ..protocol.queries import SourceQuery
 from .base import Page, SearchContext
 from .http import PoliteClient, SearchError, reading
@@ -20,6 +21,7 @@ from .records import Record, clean_text, to_int
 
 API_URL = "https://export.arxiv.org/api/query"
 PAGE_SIZE = 200
+TITLE_CANDIDATES = 10
 NS = {
     "atom": "http://www.w3.org/2005/Atom",
     "arxiv": "http://arxiv.org/schemas/atom",
@@ -59,6 +61,30 @@ class ArxivConnector:
             start += len(records)
             if not records or (total is not None and start >= total):
                 return
+
+    def find(self, arxiv_id: Optional[str], title: Optional[str]) -> Page:
+        """One request for a paper: by arXiv id, else by the words of its title.
+
+        A title search returns up to :data:`TITLE_CANDIDATES` candidates,
+        for the caller to compare.
+        """
+        if arxiv_id:
+            params: Dict[str, Any] = {"id_list": arxiv_id, "max_results": 1}
+        else:
+            params = {
+                "search_query": f'ti:"{normalize_title(title or "")}"',
+                "max_results": TITLE_CANDIDATES,
+            }
+        response = self.client.get(API_URL, params=params)
+        with reading(response.content, "xml", params):
+            records, total = parse_feed(response.content)
+        return Page(
+            raw=response.content,
+            raw_ext="xml",
+            records=records,
+            total_available=total,
+            request=dict(params),
+        )
 
 
 def parse_feed(content: bytes) -> "tuple[List[Record], Optional[int]]":

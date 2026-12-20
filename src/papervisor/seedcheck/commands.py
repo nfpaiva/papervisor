@@ -34,13 +34,14 @@ def register_check_seeds_parser(commands: Any, protocol_help: str) -> None:
     network.add_argument(
         "--lookup",
         action="store_true",
-        help="Also ask Semantic Scholar whether it indexes each missed paper",
+        help="Ask Semantic Scholar whether it indexes each missed paper (by "
+        "default it is asked only for an abstract no other source has)",
     )
     network.add_argument(
         "--offline",
         action="store_true",
-        help="Do not ask OpenAlex about missed papers (explanations use the "
-        "corpus and the protocol only)",
+        help="Do not ask OpenAlex, arXiv or Semantic Scholar about missed "
+        "papers (explanations use the corpus and the protocol only)",
     )
 
 
