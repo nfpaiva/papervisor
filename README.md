@@ -49,7 +49,7 @@ pip install .[llm]
 4. **Screen in the browser**: `papervisor web --protocol protocol.yaml --out ~/reviews/my_review`, then open http://127.0.0.1:5000/.
 5. **Get full texts and snowball**: `papervisor fulltext` and `papervisor snowball`, then screen the new records.
 
-Keep the review folder (`--out`) outside the repository. The sections below describe each command.
+Keep the review folder (`--out`) outside the repository. For a guided first run with screenshots, see the [tutorial](docs/tutorial.md); the sections below describe each command.
 
 ### Review protocols
 
