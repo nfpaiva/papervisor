@@ -16,12 +16,14 @@ from .llmscreen.commands import (
 from .migrate.commands import register_migrate_parser, run_migrate_command
 from .protocol.commands import register_protocol_parser, run_protocol_command
 from .search.commands import register_search_parser, run_search_command
+from .searchstatus import register_search_status_parser, run_search_status_command
 from .snowball.commands import register_snowball_parser, run_snowball_command
 from .webui.commands import register_web_parser, run_web_command
 
 COMMANDS: Dict[str, Callable[[argparse.Namespace], int]] = {
     "protocol": run_protocol_command,
     "search": run_search_command,
+    "search-status": run_search_status_command,
     "dedupe": run_dedupe_command,
     "snowball": run_snowball_command,
     "export": run_corpus_command,
@@ -43,6 +45,7 @@ def main() -> None:
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
     register_protocol_parser(subparsers)
     register_search_parser(subparsers)
+    register_search_status_parser(subparsers)
     register_dedupe_parser(subparsers)
     register_snowball_parser(subparsers)
     register_corpus_parsers(subparsers)

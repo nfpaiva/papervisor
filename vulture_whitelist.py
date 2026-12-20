@@ -8,6 +8,16 @@ _.common  # noqa: F821
 _.overview  # noqa: F821
 _.known_host  # noqa: F821
 
+# --- src/papervisor/webui/search_routes.py ---
+# Flask calls these through @app.route; the templates read the rest.
+_.search_job  # noqa: F821
+_.search_run  # noqa: F821
+_.search_stop  # noqa: F821
+_.label  # noqa: F821
+_.changed  # noqa: F821
+_.precision  # noqa: F821
+_.edited  # noqa: F821
+
 # --- src/papervisor/webui/review_routes.py ---
 # Flask calls these through @app.route.
 _.reviews  # noqa: F821
