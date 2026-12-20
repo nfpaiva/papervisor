@@ -14,7 +14,7 @@ Everything runs on your computer, and the example needs no internet access. It t
 
 A systematic review with papervisor moves through these steps. Each step reads and writes the same review folder (`--out`), so you can stop after any step, and repeat any of them.
 
-Each step is done either by **you**, a person, or by **papervisor automatically**, following fixed rules. **No step uses an LLM or any other AI model.** [Who does what](#who-does-what-people-rules-and-llms) below explains the split, and where an LLM could fit.
+Each step is done either by **you**, a person, or by **papervisor automatically**, following fixed rules. **No step in this tutorial uses an LLM or any other AI model.** papervisor has two optional LLM features, which are not part of the flow below. [Who does what](#who-does-what-people-rules-and-llms) explains the split.
 
 ```mermaid
 flowchart TD
@@ -54,9 +54,14 @@ Green steps are yours; blue steps are papervisor's.
 
 **You decide.** You write the protocol, make every screening decision, and choose when to search again, snowball or stop. In the browser, each of your decisions is stored with your `--reviewer` name and marked as a person's decision: the record page shows "(person)" next to it.
 
-**papervisor follows fixed rules.** Searching, merging, finding full texts, extracting text and counting are ordinary programs, with no AI model. The same inputs give the same result: running `dedupe` twice on the same runs writes the same corpus, and every rule is described in the [README](../README.md). The sources rank and return results by their own methods; papervisor keeps what they return, as it arrived, in `runs/`.
+**papervisor follows fixed rules.** Searching, merging, finding full texts, extracting text and counting are ordinary programs, with no AI model. The same inputs give the same result: running `dedupe` twice on the same runs writes the same corpus, and every rule is described in the reference pages listed in the [README](../README.md#commands). The sources rank and return results by their own methods; papervisor keeps what they return, as it arrived, in `runs/`.
 
-**LLMs: none built in.** LLM-assisted screening is planned, not available. Today, if you use an LLM, a script or another tool to screen, it works outside papervisor, and you bring its decisions in with `import-decisions`:
+**An LLM advises and never decides.** papervisor has two optional LLM features, both paid and both off unless you run them:
+
+- **Search review:** an LLM reviews your search strategy and suggests changes. You accept or reject each one (see [Reviewing the search strategy](protocol-and-search.md#reviewing-the-search-strategy)).
+- **Second screener:** an LLM screens the same records as you. Its answers are kept apart from your decisions, stay hidden until you have decided, and never count in PRISMA (see the [LLM screener tutorial](tutorial-llm-screener.md)).
+
+If you screen with another tool, such as a script or an LLM outside papervisor, you bring its decisions in with `import-decisions`:
 
 - **Marked as not a person's:** an imported decision counts as a person's only if its row says `human_override` is `true`. Leave it out for an LLM's decisions, and name the model in `screened_by` (or `--screened-by`).
 - **Your decisions win:** a decision that is not a person's never replaces one that is. The import keeps yours and says so (`--force` overrides this).
@@ -340,7 +345,7 @@ Here:
 
 ## 11. Beyond the browser
 
-The browser and the commands work on the same files, `corpus.jsonl` and `prisma.json`, so you can mix them. A command run while the server is up shows in the browser on the next page you open; reload a page that was already open to see it. The [README](../README.md) describes each command in full.
+The browser and the commands work on the same files, `corpus.jsonl` and `prisma.json`, so you can mix them. A command run while the server is up shows in the browser on the next page you open; reload a page that was already open to see it. The reference pages listed in the [README](../README.md#commands) describe each command in full.
 
 | To | Run |
 |---|---|
@@ -358,4 +363,4 @@ Every decision, from the browser or from a file, keeps its stage, criterion, rea
 2. For Google Scholar, run each query in Publish or Perish, export it as CSV, and point the query's `pop_csv` at the file.
 3. Run `search` and `dedupe` into a new review folder, then `web`, as above.
 
-**A project of the older web UI** (under `data/literature_reviews/`): convert it once with `papervisor migrate`. Your old decisions and PDFs come with it. See [Migrating a project of the older web UI](../README.md#migrating-a-project-of-the-older-web-ui).
+**A project of the older web UI** (under `data/literature_reviews/`): convert it once with `papervisor migrate`. Your old decisions and PDFs come with it. See [Migrating a project of the older web UI](migrating.md#migrating-a-project-of-the-older-web-ui).

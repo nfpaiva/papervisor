@@ -120,7 +120,7 @@ papervisor screen --protocol $PROTOCOL --out $REVIEW
 papervisor web --protocol $PROTOCOL --out $REVIEW --reviewer "Your Name"
 ```
 
-Open http://127.0.0.1:5000/ and screen from the **To screen** list, as described under [Screening in the browser](../README.md#screening-in-the-browser).
+Open http://127.0.0.1:5000/ and screen from the **To screen** list, as described under [Screening in the browser](web-ui.md#screening-in-the-browser).
 
 - **Screening is blind:** a record's page says "The LLM has screened this record; its answer shows once you decide." You see its answer only after you save your own decision at that stage.
 - **Don't pass `--show-llm`:** it shows the answers before you decide, and the agreement figures would then measure nothing.
@@ -173,7 +173,7 @@ The rest of the tutorial repeats the exercise on the full texts of the records y
 papervisor fulltext --protocol $PROTOCOL --out $REVIEW
 ```
 
-This looks for an open access PDF of each record you included or marked borderline, downloads it and extracts its text. For a paper it cannot find, give a link or upload the file on the record's page in the browser (see [Full texts](../README.md#full-texts)).
+This looks for an open access PDF of each record you included or marked borderline, downloads it and extracts its text. For a paper it cannot find, give a link or upload the file on the record's page in the browser (see [Full texts](corpus-and-screening.md#full-texts)).
 
 If your review already had full texts, extract them again once:
 
@@ -270,4 +270,4 @@ Read the figures as in step 9. The report also says how many answers were flagge
 | What was sent and received, per record | `runs/{timestamp}/responses.jsonl` (a full text is named by its path, not copied) |
 | The agreement report | `reviews/screening_report_{date}.md` |
 
-The README describes every option of `papervisor screen` and `papervisor screen-report`, for [titles and abstracts](../README.md#an-llm-as-second-screener) and for [full texts](../README.md#an-llm-as-second-screener-of-full-texts).
+The reference describes every option of `papervisor screen` and `papervisor screen-report`, for [titles and abstracts](llm-screener.md#an-llm-as-second-screener) and for [full texts](llm-screener.md#an-llm-as-second-screener-of-full-texts).
