@@ -1033,3 +1033,14 @@ def test_web_full_text_refuses_bad_requests(tmp_path: Path) -> None:
     assert client.get("/fulltext/pdf?id=doi:10.1000/2").status_code == 404
     assert client.get("/fulltext/text?id=doi:10.1000/1").status_code == 404
     assert client.get("/fulltext/pdf?id=doi:nope").status_code == 404
+
+
+def test_the_tutorial_stand_in_pdf_extracts(tmp_path: Path) -> None:
+    """examples/fulltext/stand-in.pdf, for the tutorial's upload step (#88)."""
+    from papervisor.fulltext.fetch import extract_text
+
+    stand_in = Path(__file__).resolve().parents[2] / "examples/fulltext/stand-in.pdf"
+    text, pages = extract_text(stand_in)
+    assert pages == 2
+    assert "not the text of any real paper" in text
+    assert "machine learning to route incoming calls" in text

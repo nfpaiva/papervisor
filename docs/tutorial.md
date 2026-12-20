@@ -311,7 +311,9 @@ The **Full text** section offers three ways to get a record's PDF:
 - **Download from link:** paste a link to the PDF, for example one your library gives you.
 - **Upload PDF:** choose a PDF on your computer.
 
-papervisor keeps the PDF in the review folder (`fulltext/`), extracts its text, and shows **PDF and text**, with links to open each. In the screenshot, a one-page stand-in PDF was uploaded:
+**In the example review, only the upload works.** Its records are not open access, and several of their DOIs are made up, so **Find and download** ends with a message such as `No PDF found (1 link tried): https://onlinelibrary.wiley.com/...: HTTP 403`. That is the message you would see for a paywalled paper in your own review. To go on, upload [examples/fulltext/stand-in.pdf](../examples/fulltext/stand-in.pdf). It is a two-page placeholder, not the text of any real paper, and you can use it for any record of the example.
+
+papervisor keeps the PDF in the review folder (`fulltext/`), extracts its text, and shows **PDF and text**, with links to open each. In the screenshot, a stand-in PDF was uploaded:
 
 ![The record with its full text uploaded](images/tutorial/07-fulltext.png)
 
@@ -349,7 +351,7 @@ The browser and the commands work on the same files, `corpus.jsonl` and `prisma.
 
 | To | Run |
 |---|---|
-| Fetch the full texts of every record included or borderline | `papervisor fulltext --protocol ... --out ...` |
+| Fetch the full texts of every record included or borderline | `papervisor fulltext --protocol ... --out ...` (in the example review, every record ends as `not_retrieved`: see [section 8](#8-add-the-full-text)) |
 | Find the references and citations of the included records | `papervisor snowball --protocol ... --out ...`, then `papervisor dedupe ...` |
 | Open the records in a spreadsheet | `corpus.csv` in the review folder (`papervisor export` rewrites it) |
 | Import decisions made elsewhere (a spreadsheet, a script, a colleague) | `papervisor import-decisions --protocol ... --out ... decisions.csv` |
