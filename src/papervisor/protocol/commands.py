@@ -7,11 +7,13 @@ from typing import Any
 
 from ..searchreview.commands import (
     register_review_parsers,
+    run_count_terms_command,
     run_review_apply_command,
     run_review_command,
     run_review_summary_command,
 )
 from ..seedcheck.commands import register_check_seeds_parser, run_check_seeds_command
+from .edit_commands import register_edit_parser, run_edit_command
 from .loader import load_protocol
 from .model import SUPPORTED_SOURCES, Protocol
 from .queries import SourceQuery, build_source_queries, run_metadata
@@ -46,18 +48,21 @@ def register_protocol_parser(subparsers: Any) -> None:
     )
     register_check_seeds_parser(commands, PROTOCOL_HELP)
     register_review_parsers(commands, PROTOCOL_HELP)
+    register_edit_parser(commands, PROTOCOL_HELP)
 
 
 def run_protocol_command(args: argparse.Namespace) -> int:
     """Run a ``protocol`` subcommand and return the process exit code."""
-    if args.protocol_command == "check-seeds":
-        return run_check_seeds_command(args)
-    if args.protocol_command == "review":
-        return run_review_command(args)
-    if args.protocol_command == "review-apply":
-        return run_review_apply_command(args)
-    if args.protocol_command == "review-summary":
-        return run_review_summary_command(args)
+    other = {
+        "check-seeds": run_check_seeds_command,
+        "review": run_review_command,
+        "review-apply": run_review_apply_command,
+        "review-summary": run_review_summary_command,
+        "count-terms": run_count_terms_command,
+        "edit": run_edit_command,
+    }
+    if args.protocol_command in other:
+        return other[args.protocol_command](args)
     try:
         protocol = load_protocol(args.protocol)
         if args.protocol_command == "validate":

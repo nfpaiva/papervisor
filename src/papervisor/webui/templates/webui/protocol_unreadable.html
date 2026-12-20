@@ -1,0 +1,10 @@
+{% extends "webui/base.html" %}
+{% block title %}Protocol{% endblock %}
+{% block content %}
+<h1>Protocol</h1>
+<div class="card">
+  <p>The protocol file cannot be edited here as it is now:</p>
+  <pre>{{ error }}</pre>
+  <p class="muted">Fix the file by hand, check it with <code>papervisor protocol validate</code>, then reload this page.</p>
+</div>
+{% endblock %}

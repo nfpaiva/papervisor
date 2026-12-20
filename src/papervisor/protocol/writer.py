@@ -14,7 +14,7 @@ import hashlib
 import io
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import yaml
 from ruamel.yaml import YAML
@@ -26,6 +26,7 @@ from ..dedupe.corpus import atomic_write
 from ..locking import file_lock
 from .loader import parse_protocol
 from .model import Protocol
+from .roundtrip import merge, rename_key
 from .validation import ProtocolError
 
 _LIST_ITEM = re.compile(r"^( *)- ")
@@ -128,6 +129,39 @@ class ProtocolFile:
                 block.append(term)
                 kept.add(term)
         _attach_trailing(block, trailing)
+
+    def data(self) -> Dict[str, Any]:
+        """The file's content as plain data, with the changes made so far."""
+        loaded = yaml.safe_load(self.render())
+        return loaded if isinstance(loaded, dict) else {}
+
+    def apply(self, changes: Mapping[str, Any]) -> None:
+        """Set the top-level keys given; a None value removes its key.
+
+        Keys not given stay as they are. Under a key, what already has the
+        value wanted is left untouched, with its comments and quotes.
+        """
+        wanted = {**{key: self._data[key] for key in self._data}, **changes}
+        if "version" in changes and changes["version"] is not None:
+            wanted["version"] = self._data.get("version")
+        merge(self._data, wanted)
+        if changes.get("version") is not None:
+            if str(changes["version"]).strip() != self.version:
+                self.set_version(str(changes["version"]))
+
+    def rename_block(self, old: str, new: str) -> None:
+        """Rename a block where it is, and in every query that uses it."""
+        blocks = self._data.get("blocks")
+        if not isinstance(blocks, CommentedMap) or old not in blocks:
+            raise ProtocolFileError(f"{self.path}: no block named {old!r}")
+        if new in blocks:
+            raise ProtocolFileError(f"{self.path}: there is a block {new!r} already")
+        rename_key(blocks, old, new)
+        queries = self._data.get("queries")
+        for query in queries.values() if isinstance(queries, CommentedMap) else []:
+            used = query.get("blocks") if isinstance(query, CommentedMap) else None
+            if isinstance(used, list) and old in used:
+                used[used.index(old)] = new
 
     def render(self) -> str:
         """The file's text with the changes made so far."""

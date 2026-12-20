@@ -1,0 +1,18 @@
+{% extends "webui/base.html" %}
+{% block title %}Protocol changed on disk{% endblock %}
+{% block content %}
+<h1>The protocol file changed while you were editing</h1>
+<div class="notice">{{ message }}. Someone, or another command, changed the file after you opened this page. Your edit was not saved.</div>
+{% if on_disk is not none %}
+<h2>What changed in the file</h2>
+<pre>{{ on_disk or "(the same text)" }}</pre>
+{% else %}
+<h2>The file as it is now</h2>
+<pre>{{ now }}</pre>
+{% endif %}
+{% if yours %}
+<h2>Your edit</h2>
+<pre>{{ yours }}</pre>
+{% endif %}
+<p><a href="{{ url_for('protocol_page') }}">Open the protocol as it is now</a> and make your edit again.</p>
+{% endblock %}

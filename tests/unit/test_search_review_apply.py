@@ -11,6 +11,7 @@ import yaml
 
 from papervisor.cli import main
 from papervisor.llm import LLMRequest, LLMResponse
+from papervisor.protocol.changelog import read_changes
 from papervisor.protocol import load_protocol
 from papervisor.searchreview import (
     ApplyError,
@@ -432,6 +433,14 @@ def test_applying_writes_the_protocol_a_copy_and_the_decisions(
         },
     }
     assert summarize(reviewed.decisions).applied == file.applied
+    (logged,) = read_changes(reviewed.out)  # the protocol's change log (#63)
+    assert (logged.from_version, logged.version) == ("1.0", "2.0")
+    assert logged.by == "protocol review-apply"
+    assert logged.reason == "accepted suggestions of search_review_2026-12-14"
+    assert logged.changes == [
+        "block 'setting': added call centre",
+        "block 'ai_methods': removed optimization",
+    ]
     with pytest.raises(ApplyError, match="already applied on 2026-12-15"):
         plan_apply(reviewed.decisions, reviewed.protocol)
 
@@ -545,3 +554,18 @@ def test_cli_review_summary_counts_partly_accepted(
         "Applied to the protocol on 2026-12-15T08:00:00+00:00: version 1.0 -> 1.1."
         in capsys.readouterr().out
     )
+
+
+def test_a_log_that_cannot_be_read_stops_the_apply_before_it_writes(
+    tmp_path: Path,
+) -> None:
+    """The new version could not be logged: nothing is written (#63)."""
+    reviewed = Reviewed(tmp_path)
+    reviewed.decide(S2="accepted")
+    before = reviewed.protocol.read_text("utf-8")
+    (reviewed.out / "protocol_changes.yaml").write_text("not: a list\n", "utf-8")
+    with pytest.raises(ApplyError, match="change log cannot be read"):
+        apply_plan(plan_apply(reviewed.decisions, reviewed.protocol))
+    assert reviewed.protocol.read_text("utf-8") == before
+    assert load_decisions(reviewed.decisions).applied is None
+    assert not (reviewed.run_dir / PROTOCOL_COPY).exists()

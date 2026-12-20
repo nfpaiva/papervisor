@@ -1,0 +1,48 @@
+{% extends "webui/base.html" %}
+{% block title %}Preview the protocol change{% endblock %}
+{% block content %}
+<h1>Preview: change the protocol</h1>
+<p class="muted">Nothing has been written yet. This is what would change in <code>{{ plan.path }}</code>.</p>
+
+<div class="card">
+  <ul>{% for line in plan.summary %}<li>{{ line }}</li>{% endfor %}</ul>
+  {% if not plan.summary %}<p class="muted">Only the way the file is written changes.</p>{% endif %}
+</div>
+{% if plan.criteria_changed %}
+<div class="notice">The criteria change, so the <code>criteria_version</code> goes from {{ plan.before.criteria.version }} to {{ plan.after.criteria.version }}. Decisions and LLM answers already made keep the version they were made under.</div>
+{% endif %}
+
+<details class="card" open>
+  <summary>The change to the file, line by line</summary>
+  <pre>{{ plan.diff }}</pre>
+</details>
+
+{% if plan.search_changed %}
+<details class="card">
+  <summary>The query each source will receive</summary>
+  {% include "webui/_queries.html" %}
+</details>
+{% endif %}
+
+<form method="post" action="{{ url_for('protocol_save') }}" class="card">
+  <input type="hidden" name="csrf_token" value="{{ token }}">
+  {% for name, value in posted %}<input type="hidden" name="{{ name }}" value="{{ value }}">
+  {% endfor %}
+  {% if plan.search_changed %}
+  <p>The search changes (what a source receives), so the protocol gets a new version and a line in the change log.</p>
+  <div class="row">
+    <label for="version">Protocol version: {{ plan.from_version }} →</label>
+    <input type="text" name="version" id="version" value="{{ version }}" size="10" required>
+  </div>
+  <div class="row">
+    <label for="reason">Why, in one line:</label>
+    <input type="text" name="reason" id="reason" value="{{ reason }}" size="70" required>
+  </div>
+  {% endif %}
+  <div class="row">
+    <button type="submit" class="include">Write the protocol</button>
+    <a href="{{ url_for('protocol_page') }}">Cancel</a>
+  </div>
+  <p class="muted">Writes the protocol file; its comments and key order are kept.{% if plan.search_changed %} Nothing is searched: run the searches again afterwards.{% endif %}</p>
+</form>
+{% endblock %}

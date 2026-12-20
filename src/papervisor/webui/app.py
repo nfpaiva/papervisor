@@ -21,7 +21,9 @@ sway the decision; ``show_llm`` shows it at once.
   query, a source or a run found, or those only that query found; combines
   with the above;
 - ``/search``: what each query returned, and running the searches, the
-  merge and the seed check as a background job (see :mod:`.search_routes`).
+  merge and the seed check as a background job (see :mod:`.search_routes`);
+- ``/protocol``: edit the protocol, with a preview before anything is
+  written (see :mod:`.protocol_routes`).
 - ``/reviews``, ``/review``: the search reviews, to decide their suggestions
   and apply them to the protocol (see :mod:`.review_routes`).
 
@@ -61,6 +63,7 @@ from ..fulltext.runner import Retriever
 from .forms import form_token, require_token
 from .fulltext_routes import register_fulltext_routes
 from .jobs import JobRunner
+from .protocol_routes import CountFactory, register_protocol_routes
 from .review_routes import register_review_routes
 from .search_routes import register_search_routes
 from .store import (
@@ -97,6 +100,7 @@ def create_app(
     allowed_hosts: Iterable[str] = (),
     retriever: Optional[Retriever] = None,
     show_llm: bool = False,
+    count_factory: Optional[CountFactory] = None,
     jobs: Optional[JobRunner] = None,
 ) -> Flask:
     """Build the Flask app serving ``store``'s review.
@@ -106,7 +110,9 @@ def create_app(
     API keys and contact address, as ``papervisor fulltext``). ``show_llm``
     shows the LLM's answers before the person decides (not blind). ``jobs``
     runs the searches started from the search page (by default as
-    ``papervisor search`` does).
+    ``papervisor search`` does). ``count_factory`` gives the function the
+    protocol page counts a term with (by default on OpenAlex, as
+    ``protocol count-terms``).
     """
     hosts = LOCAL_HOSTS | {_hostname(h) for h in allowed_hosts} - ANY_ADDRESS
     app = Flask(__name__)
@@ -122,6 +128,7 @@ def create_app(
     )
 
     register_review_routes(app, store)
+    register_protocol_routes(app, store, count_factory)
     register_search_routes(app, store, jobs or JobRunner(store))
 
     @app.before_request

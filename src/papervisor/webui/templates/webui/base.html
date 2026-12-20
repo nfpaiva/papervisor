@@ -60,6 +60,7 @@
     <a href="{{ url_for('overview') }}" class="{{ 'here' if request.endpoint == 'overview' }}">Overview</a>
     <a href="{{ url_for('records') }}" class="{{ 'here' if request.endpoint == 'records' }}">Records</a>
     <a href="{{ url_for('records', show='to_screen') }}">To screen</a>
+    <a href="{{ url_for('protocol_page') }}" class="{{ 'here' if request.endpoint in ('protocol_page', 'protocol_preview', 'protocol_save') }}">Protocol</a>
     <a href="{{ url_for('search') }}" class="{{ 'here' if request.endpoint == 'search' }}">Search</a>
     <a href="{{ url_for('reviews') }}" class="{{ 'here' if request.endpoint in ('reviews', 'review', 'review_apply') }}">Search review</a>
   </header>

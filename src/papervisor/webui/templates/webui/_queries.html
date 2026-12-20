@@ -1,0 +1,19 @@
+{% if problems %}
+<div class="notice">The queries cannot be shown while the protocol has these problems:
+  <ul>{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul></div>
+{% else %}
+{% if edited %}<p class="muted">As edited, not saved yet.</p>{% endif %}
+{% for query_id, queries in generated %}
+<div class="card">
+  <strong>{{ query_id }}</strong>
+  <table class="terms">
+    <tbody>
+    {% for query in queries %}
+      <tr><th style="width:10rem">{{ query.source }}</th><td><code>{{ query.query }}</code>
+        <div class="muted">{% for name, value in query.filters.items() %}{{ name }}={{ value | replace(query.query, "(the query)") }}{{ " · " if not loop.last }}{% endfor %}{% if query.filters %} · {% endif %}at most {{ query.max_results }} records{% if query.not_applied %} · not applied: {{ query.not_applied | join(", ") }}{% endif %}</div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endfor %}
+{% endif %}

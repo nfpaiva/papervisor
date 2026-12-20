@@ -65,6 +65,23 @@ papervisor protocol queries --protocol path/to/protocol.yaml
 
 Terms in a block are OR-ed and the blocks of a query are AND-ed, written in each source's own syntax (OpenAlex, Semantic Scholar, arXiv, Publish or Perish). Constraints a source cannot apply, such as language on Semantic Scholar and arXiv, are listed as "not applied". Existing `search_queries.yaml` files are accepted too, with their query strings kept as-is.
 
+#### Changing a protocol
+
+Edit the file by hand, in the browser (`papervisor web`, "Protocol"), or with a file of changes:
+
+```bash
+# Show what a file of changes would do to the protocol; --yes writes it
+papervisor protocol edit --protocol path/to/protocol.yaml --changes changes.yaml --out ~/reviews/my_review --reason "added a block for chat"
+
+# Count each term of a block on OpenAlex, on its own (sends the terms to OpenAlex)
+papervisor protocol count-terms --protocol path/to/protocol.yaml --block setting
+```
+
+- **The changes file** holds the protocol keys to set, written as in the protocol; a key set to `null` is removed, and `rename_blocks: {old: new}` renames a block in its queries too. `id` and `version` cannot be set this way.
+- **Comments and key order are kept.** What already has the value asked for is left as it is.
+- **Nothing is written without `--yes`,** and an invalid result is never written: every problem is listed, as by `protocol validate`.
+- **A change to the search** (a source would receive another query, filter or result cap) needs a new version, by default the next one, and a `--reason`. Both go to the change log, `protocol_changes.yaml` in the review folder, with what changed. `protocol review-apply` adds its line there too. Other changes, such as a title or a criterion, need no new version.
+
 #### Reviewing the search strategy
 
 ```bash
@@ -342,6 +359,7 @@ papervisor web --protocol path/to/protocol.yaml --out ~/reviews/my_review --revi
 One server shows one review, read from `corpus.jsonl` in `--out`; nothing about the review is kept anywhere else. To open another review, stop the server and start it with that review's `--protocol` and `--out`.
 
 - **Overview:** counts by current decision, and the PRISMA flow.
+- **Protocol:** edit the protocol, with a preview before anything is written (see [the protocol page](#the-protocol-page)).
 - **Search:** what each query returned, and running the searches (see [the search page](#the-search-page)).
 - **Records:** every record, filtered by decision (to screen, included, excluded, borderline, and, once `papervisor screen` has run, where you and the LLM disagree) and searched by title, author, venue or id.
 - **A record:** its metadata, abstract and links, its decision at each stage, and its history. Records are addressed by `record_id`; an old id from `aliases` leads to the current record.
@@ -349,6 +367,21 @@ One server shows one review, read from `corpus.jsonl` in `--out`; nothing about 
 - **Deciding:** include, exclude or borderline, with an optional criterion (chosen from the protocol's `criteria` when it has them) and reason, at title/abstract, or at full text once the record has its full text (`fulltext_path`). By default the next record to screen opens after each decision.
 
 A decision made here goes through the same path as `import-decisions`: it is checked, kept in `screening_history` (source `web`), marked `human_override` with `--reviewer` as `screened_by`, and `prisma.json` is recomputed. Commands run while the server is up show at once. Commands that write the corpus and the web UI take turns through a lock file (`.corpus.lock`), so neither loses the other's changes. The server listens on this computer only, unless `--host` says otherwise. It also answers only requests addressed to this computer (`localhost`, `127.0.0.1`), to `--host`, or to names given with `--allow-host`, so a web page cannot reach it under another name (DNS rebinding).
+
+##### The protocol page
+
+"Protocol" shows the protocol as a form: title, research questions, criteria, filters, blocks, queries, seeds and validation papers.
+
+- **Blocks** are one term per line, with the queries that use each. Renaming a block renames it in its queries.
+- **Queries** tick the blocks they AND. The exact query each source would receive is shown below them and follows the form as you edit. A raw query has one text field per source.
+- **Criteria:** the page says how many decisions and LLM answers were made under the current `criteria_version`, which changes with any code or sentence.
+- **Preview, then confirm:** "Preview the change" shows what would change, in words and line by line. Nothing is written before you confirm. An invalid edit is not saved; the validator's problems appear next to the block, query or section they concern.
+- **Version:** a change to the search asks for a new version and a one-line reason, added to the change log shown at the foot of the page.
+- **A file changed on disk** while you were editing is not overwritten: the page shows what changed in the file and your edit.
+- **Count on OpenAlex:** a button on each block counts its saved terms, one request per term, and shows the counts in place. Opening or editing the page sends nothing, and the counts are hidden once the saved protocol changes.
+- **Seeds and validation papers** are one per line: a DOI, a title, `title | year`, or `DOI | title | year` where a part may be left empty.
+
+The protocol's `id` is not edited here: the runs in the review folder are matched to the protocol by it.
 
 ##### The search page
 
