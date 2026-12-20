@@ -13,6 +13,7 @@ from .model import (
     OPENALEX,
     SUPPORTED_SOURCES,
     Composition,
+    Criteria,
     Protocol,
     Seed,
 )
@@ -37,8 +38,12 @@ TOP_LEVEL_KEYS = frozenset(
         "blocks",
         "queries",
         "seeds",
+        "validation",
+        "research_questions",
+        "criteria",
     }
 )
+CRITERIA_KEYS = frozenset({"include", "exclude"})
 QUERY_KEYS = frozenset({"blocks", "raw", "rq", "title", "max_results", "pop_csv"})
 SEED_KEYS = frozenset({"doi", "title", "year"})
 
@@ -81,9 +86,15 @@ def parse_protocol(data: Mapping[str, Any], origin: str = "<protocol>") -> Proto
         year_to=_parse_year(data.get("year_to"), "year_to", errors),
         language=_parse_language(data.get("language"), errors),
         max_results_per_query=max_results or DEFAULT_MAX_RESULTS,
-        seeds=_parse_seeds(data.get("seeds"), errors),
+        seeds=_parse_seeds(data.get("seeds"), "seeds", errors),
+        validation=_parse_seeds(data.get("validation"), "validation", errors),
+        research_questions=_parse_research_questions(
+            data.get("research_questions"), errors
+        ),
+        criteria=_parse_criteria(data.get("criteria"), errors),
     )
     _check_year_range(protocol, errors)
+    _check_rq_tags(protocol, errors)
     errors.raise_if_any(origin)
     return protocol
 
@@ -360,6 +371,90 @@ def _parse_raw(
     return raw
 
 
+def _parse_research_questions(value: Any, errors: ErrorCollector) -> dict[str, str]:
+    """Return the research questions: tag (as in a query's ``rq``) to its text."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        errors.add(
+            "research_questions", 'must map each tag to its text, e.g. RQ1: "..."'
+        )
+        return {}
+    questions: dict[str, str] = {}
+    for tag, text in value.items():
+        if isinstance(text, str) and text.strip():
+            questions[str(tag).strip()] = " ".join(text.split())
+        else:
+            errors.add(f"research_questions.{tag}", "must be the question's text")
+    return questions
+
+
+def _parse_criteria(value: Any, errors: ErrorCollector) -> Criteria:
+    """Return the eligibility criteria: ``include`` and ``exclude``, code to text.
+
+    Exclusions must be listed, since every exclusion names the criterion it
+    meets; a code may appear only once across both lists, case ignored, since
+    an answer's code is matched without case.
+    """
+    if value is None:
+        return Criteria()
+    if not isinstance(value, dict):
+        errors.add("criteria", "must have 'include' and 'exclude', each code: text")
+        return Criteria()
+    _check_keys(value, CRITERIA_KEYS, "criteria", errors)
+    include = _parse_coded_texts(value.get("include"), "criteria.include", errors)
+    exclude = _parse_coded_texts(value.get("exclude"), "criteria.exclude", errors)
+    if not exclude:
+        errors.add("criteria.exclude", "must list at least one exclusion criterion")
+    _check_unique_codes(include, exclude, errors)
+    return Criteria(include=include, exclude=exclude)
+
+
+def _check_unique_codes(
+    include: dict[str, str], exclude: dict[str, str], errors: ErrorCollector
+) -> None:
+    """Report a code used twice, case ignored (``EC1`` and ``ec1`` are one)."""
+    first: dict[str, str] = {}
+    for where, codes in (("criteria.include", include), ("criteria.exclude", exclude)):
+        for code in codes:
+            path = f"{where}.{code}"
+            seen = first.setdefault(code.lower(), path)
+            if seen != path:
+                errors.add(path, f"repeats {seen} (codes ignore case)")
+
+
+def _parse_coded_texts(
+    value: Any, where: str, errors: ErrorCollector
+) -> dict[str, str]:
+    """Return one list of criteria: code (such as EC1) to its sentence."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        errors.add(where, 'must map each code to its text, e.g. EC1: "..."')
+        return {}
+    texts: dict[str, str] = {}
+    for code, text in value.items():
+        if not isinstance(code, str) or not SLUG_PATTERN.match(code):
+            errors.add(f"{where}.{code}", f"code {SLUG_HINT}")
+        elif isinstance(text, str) and text.strip():
+            texts[code] = " ".join(text.split())
+        else:
+            errors.add(f"{where}.{code}", "must be the criterion's text")
+    return texts
+
+
+def _check_rq_tags(protocol: Protocol, errors: ErrorCollector) -> None:
+    """Report query rq tags missing from ``research_questions``, when it is given."""
+    if not protocol.research_questions:
+        return
+    for query in protocol.queries.values():
+        for tag in query.rq:
+            if tag not in protocol.research_questions:
+                errors.add(
+                    f"queries.{query.id}.rq", f"{tag!r} is not in research_questions"
+                )
+
+
 def _parse_text_list(value: Any, where: str, errors: ErrorCollector) -> tuple[str, ...]:
     """Return a list of non-empty labels, such as research question tags."""
     if value is None:
@@ -373,14 +468,14 @@ def _parse_text_list(value: Any, where: str, errors: ErrorCollector) -> tuple[st
     return tuple(labels)
 
 
-def _parse_seeds(value: Any, errors: ErrorCollector) -> tuple[Seed, ...]:
-    """Return the snowballing seeds."""
+def _parse_seeds(value: Any, key: str, errors: ErrorCollector) -> tuple[Seed, ...]:
+    """Return the known papers listed under ``key`` (seeds or validation)."""
     if value is None:
         return ()
     if not isinstance(value, list):
-        errors.add("seeds", "must be a list of DOIs or titles")
+        errors.add(key, "must be a list of DOIs or titles")
         return ()
-    seeds = (_parse_seed(item, f"seeds[{i}]", errors) for i, item in enumerate(value))
+    seeds = (_parse_seed(item, f"{key}[{i}]", errors) for i, item in enumerate(value))
     return tuple(seed for seed in seeds if seed is not None)
 
 

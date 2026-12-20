@@ -9,11 +9,13 @@ Papervisor is designed as a stepwise, user-in-the-loop workflow. Each step is a 
 
 - 📋 **Review protocol**: one YAML file describes the search: sources, years, language, blocks of synonyms, queries and seed papers.
 - 🔎 **Searches**: OpenAlex, Semantic Scholar and arXiv are searched directly; Publish or Perish (Google Scholar) exports are imported.
+- 🧐 **Search review**: an LLM reviews the search strategy as an information specialist would (PRESS); you decide each suggestion.
+- 🎯 **Seed check**: does the search find the papers you knew to be relevant? If not, which block or filter ruled them out.
 - 🔄 **Deduplication**: every run merges into one corpus (`corpus.jsonl`) where each work has a stable `record_id`.
 - 🌱 **Snowballing**: the references and citations of included papers and seeds are added to the corpus.
 - 📥 **Full texts**: PDFs are found and downloaded, or given as a link or a file, and their text is extracted.
 - 🌐 **Screening in the browser**: decide at title/abstract and full text, with a history of every decision and the PRISMA 2020 counts.
-- 🤖 **(Upcoming) LLM-Powered PDF Filtering**: This step will leverage large language models (LLMs) to analyze extracted PDF abstracts and flag candidates to keep or exclude from the literature review, providing an explanation for each outcome.
+- 🤖 **LLM second screener**: an LLM screens every title and abstract against the protocol's criteria, next to you; your decision is always the final one.
 
 Each step is transparent and user-driven, so you always know what’s happening and can intervene as needed.
 
@@ -31,6 +33,9 @@ pip install .
 
 # (Recommended) Install development tools and extras
 pip install .[dev]
+
+# (Optional) The LLM features, such as the search review
+pip install .[llm]
 ```
 
 - For best results, use a virtual environment (e.g., `python -m venv .venv && source .venv/bin/activate`).
@@ -60,6 +65,57 @@ papervisor protocol queries --protocol path/to/protocol.yaml
 
 Terms in a block are OR-ed and the blocks of a query are AND-ed, written in each source's own syntax (OpenAlex, Semantic Scholar, arXiv, Publish or Perish). Constraints a source cannot apply, such as language on Semantic Scholar and arXiv, are listed as "not applied". Existing `search_queries.yaml` files are accepted too, with their query strings kept as-is.
 
+#### Changing a protocol
+
+Edit the file by hand, in the browser (`papervisor web`, "Protocol"), or with a file of changes:
+
+```bash
+# Show what a file of changes would do to the protocol; --yes writes it
+papervisor protocol edit --protocol path/to/protocol.yaml --changes changes.yaml --out ~/reviews/my_review --reason "added a block for chat"
+
+# Count each term of a block on OpenAlex, on its own (sends the terms to OpenAlex)
+papervisor protocol count-terms --protocol path/to/protocol.yaml --block setting
+```
+
+- **The changes file** holds the protocol keys to set, written as in the protocol; a key set to `null` is removed, and `rename_blocks: {old: new}` renames a block in its queries too. `id` and `version` cannot be set this way.
+- **Comments and key order are kept.** What already has the value asked for is left as it is.
+- **Nothing is written without `--yes`,** and an invalid result is never written: every problem is listed, as by `protocol validate`.
+- **A change to the search** (a source would receive another query, filter or result cap) needs a new version, by default the next one, and a `--reason`. Both go to the change log, `protocol_changes.yaml` in the review folder, with what changed. `protocol review-apply` adds its line there too. Other changes, such as a title or a criterion, need no new version.
+
+#### Reviewing the search strategy
+
+```bash
+# Ask an LLM to review the search before you run it (--dry-run: print what would be sent, send nothing)
+papervisor protocol review --protocol path/to/protocol.yaml --out ~/reviews/my_review
+
+# Decide each suggestion in the browser (papervisor web, "Search review") or in the decisions file, then
+# see what the accepted terms change in the protocol; --yes writes it (--version sets the new version)
+papervisor protocol review-apply --decisions ~/reviews/my_review/reviews/search_review_2026-12-14.decisions.yaml --protocol path/to/protocol.yaml
+
+# The counts and a sentence for the methods section
+papervisor protocol review-summary --decisions ~/reviews/my_review/reviews/search_review_2026-12-14.decisions.yaml
+```
+
+The model reviews the protocol the way an information specialist would, under the PRESS headings (Peer Review of Electronic Search Strategies):
+
+- whether the research questions are fully covered;
+- the Boolean structure;
+- missing synonyms, spellings and abbreviations;
+- the limits and filters;
+- each source's query syntax.
+
+Each suggestion comes with a reason and, where possible, the exact YAML change. **Nothing in the protocol changes on its own.**
+
+- **What is sent:** the protocol's title, `research_questions`, blocks, queries and filters, and the exact query each source receives. If `seed_check.json` is in `--out`, the papers no search found are sent too (title, abstract and the seed check's reasons; `--no-missed` leaves them out). No corpus record or full text is sent.
+- **What comes back:** `reviews/search_review_{date}.md`, the report, and beside it `….decisions.yaml`, which lists every suggestion (S1, S2...) as `pending`.
+- **Deciding:** in the browser (see [the search review page](#the-search-review-page)) or in the decisions file. Set each `decision` to `accepted` or `rejected`, with a `note` if you like. To take only some of a suggestion's terms, set it to `partial` and each term under `terms` to `accepted` or `rejected`. A suggestion that does not add or remove terms (say, a new query) is yours to make by hand; `applied_change` can record what you changed. Decisions files written before `partial` existed still load.
+- **Applying:** `protocol review-apply` shows the change first: each block's terms added and removed, the new version (the last number plus one, or `--version`) and the file's diff. With `--yes` it writes `protocol.yaml`, keeping its comments and key order, keeps the file as it was in the review's run folder (`protocol_before_apply.yaml`) and marks the decisions as applied. It refuses when the protocol's version or blocks changed since the review was made, and says what changed. Nothing is searched: run `papervisor search` and `dedupe` again afterwards.
+- **`review-summary`** counts the suggestions accepted, partly accepted, rejected and pending, lists the changes made by hand, and says whether the decisions were applied.
+- **What is kept:** a `runs/{timestamp}/` folder (`kind: search_review`) with the model, the effort, the prompt version, the exact text sent and the raw answer. A rerun can give other suggestions, so this answer is the record.
+- **`--count`:** for each suggestion that adds terms to a block, OpenAlex is asked for counts only: how many more results each term brings to each query that uses the block, with the protocol's filters applied.
+- **Progress:** a line on stderr when the request is sent and when the answer arrives (a review can take a few minutes), and one per count request with `--count`. `--quiet` turns them off.
+- **Model and access:** Anthropic's Claude, `claude-opus-5-5` by default (`--model`, `--effort`). Install the `llm` extra and sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`. Each review is a paid API call; `--dry-run` shows exactly what it would send first. If Claude declines a request, the API retries it on a fallback model.
+
 #### Running the searches
 
 ```bash
@@ -69,6 +125,31 @@ papervisor search --protocol path/to/protocol.yaml --out ~/reviews/my_review
 
 Each run goes to a new `runs/{timestamp}/` folder under `--out`: the raw responses of every page (`{source}/{query}/page_NNN.json` or `.xml`), the mapped `records.jsonl` per query, and `run.json` with the protocol, the exact queries and parameters sent, counts and any errors. A failing source is recorded and the run carries on; the command then exits with status 1. A response that arrived but could not be read (malformed JSON or XML, arXiv's error entry) is kept as `page_NNN.failed.json` or `.xml`, with API keys and contact details replaced by `***`, and its request is listed in `run.json`. Keep `--out` outside the repository.
 
+While it runs, the search prints its progress to stderr: a line when each query starts on a source and one when it ends, and a line for every request retried after HTTP 429, a server error or a timeout, with the wait.
+
+```text
+Run 20261219T101500Z: 21 searches, written to ~/reviews/my_review/runs/20261219T101500Z
+[1/21] openalex q1 ...
+[1/21] openalex q1 ... 298 records (2 pages)
+[2/21] semantic_scholar q1 ...
+  semantic_scholar: HTTP 429, retrying in 5 s
+[2/21] semantic_scholar q1 ... 112 records (1 page)
+```
+
+The summary stays on stdout, so a script that reads it is unaffected; `--quiet` turns the progress lines off. A search stopped with Ctrl-C says which run folder it left: that folder has no `run.json`, and `dedupe` skips it.
+
+A source may match a query more loosely than it reads (word stems, or the words of a quoted phrase near each other). So each search's records are checked against the terms of its query, and the summary warns when most of them lack the terms:
+
+```text
+Warning: most records of these searches do not contain the query's terms in the title or abstract. The source matched more loosely than the query reads; nothing was dropped.
+  q7/openalex: 2 of 280 records contain a term of block 'behavioral_pairing'
+```
+
+- **A record matches** when its title or abstract contains at least one term of every block of the query, as plain text from the start of a word (so a plural matches); case, accents and hyphens are ignored.
+- **Records without an abstract** that do not match are counted apart, since the term may be in the abstract the source did not give.
+- **The warning** appears when fewer than half of the records that could be checked match, for a search with at least 10 of them. Raw queries are not checked.
+- **Nothing is dropped.** The figures of every search are in `run.json` (`term_match` per query, `term_warnings` for the run); you decide whether to tighten the query.
+
 | Source | Access | Notes |
 |---|---|---|
 | OpenAlex | `OPENALEX_API_KEY` (free key, recommended) | Searches **title and abstract** (`title_and_abstract.search`), not full text. Without a key: a small daily budget per IP and at most 10,000 results per query. |
@@ -77,6 +158,22 @@ Each run goes to a new `runs/{timestamp}/` folder under `--out`: the raw respons
 | Publish or Perish (`gscholar_pop`) | none | Google Scholar has no API: export each query from Publish or Perish to CSV and point the query's `pop_csv` at it (relative to the protocol file). Queries without an export are reported as `missing_import`. |
 
 API keys are read from the environment only and are never written to `run.json`. `PAPERVISOR_CONTACT_EMAIL`, if set, is sent to OpenAlex as `mailto` and is not recorded either. See [.env.example](.env.example).
+
+To see what each query returned, per source and after merging:
+
+```bash
+papervisor search-status --protocol path/to/protocol.yaml --out ~/reviews/my_review
+```
+
+```text
+query  openalex      arxiv  in corpus  only this  included/screened
+q1     298           12     305        41         12/180 (7%)
+q2     13 (was 280)  3 *    16         4          0/0
+```
+
+- **Per source:** the records of the latest run that ended well. `(was N)` is the count of the run before it, `*` a query edited since its last run, `cap` one that returned as many records as its cap allows, and `FAILED` one whose latest run failed.
+- **In corpus** and **only this:** after `dedupe`, the records the query found and those no other query found, which is what the query adds.
+- **Included/screened:** of the query's records with a screening decision, those whose current decision is include.
 
 #### Building the corpus
 
@@ -99,7 +196,30 @@ Each merged record takes its fields from the most complete source and fills the 
 
 Rerun `dedupe` after every new search. Records already in the corpus are never dropped, and keep their `record_id` (an id that changed, say once a DOI turned up, is kept in `aliases`), their screening fields and any field another tool added. Running it twice on the same runs gives the same file.
 
+`dedupe` prints a line to stderr for each run it reads and one when the merge starts (`--quiet` turns them off).
+
 `dedupe_report.md` lists the merges between records with different ids (for spot checks), the preprint links and the possible duplicates. `dedupe_report.json` has the same data, with the counts, for tools.
+
+#### Checking the search against known papers
+
+```bash
+# Is each paper known to be relevant found by the latest searches? (--fail-on-miss: exit 1 if not)
+papervisor protocol check-seeds --protocol path/to/protocol.yaml --out ~/reviews/my_review
+```
+
+List the papers you knew to be relevant **before** searching (from an earlier review, an expert, a key paper) under `validation` in the protocol, written like `seeds`. Without that list the `seeds` are checked instead. That check is weaker: a seed you found by reading these very results tests nothing.
+
+Each paper is looked for, by DOI and then by title and year (dedupe's rules), in the latest successful run of every query and source. The report is a table with one row per paper and one column per query and source, then **found by at least one search: N of M**. It is printed and written to `seed_check.md` and `seed_check.json` in `--out`, and ends with a sentence for the methods section. A column whose query was edited since its run is flagged, so you can search again.
+
+For a paper no search found, the report says what it can about why:
+
+- **Blocks:** a block of a query with none of its terms in the paper's title or abstract. Terms are matched as whole words, while the sources also match word stems, so treat this as a lead.
+- **Filters:** a year outside `year_from`-`year_to`, or a language other than `language` (OpenAlex only).
+- **Result cap:** a query and source that returned `max_results` records may have ranked the paper below the cap.
+- **Indexing:** OpenAlex does not have the paper (by DOI or title). With `--lookup`, Semantic Scholar is asked too.
+- Otherwise the cause is unknown.
+
+The title, abstract and language come from the corpus (if snowballing added the paper) and from one OpenAlex lookup per missed paper. `--offline` skips the lookup. Each lookup prints a line to stderr with the source's answer (`--quiet` turns them off).
 
 #### Screening decisions and PRISMA counts
 
@@ -143,6 +263,35 @@ A record's `screen_*` fields show its latest decision at the furthest stage reac
 
 `papervisor export` rewrites `corpus.csv` after another tool has edited `corpus.jsonl`. It also flags invalid screening values (exit status 1) and, with `--to`, writes a copy elsewhere.
 
+#### An LLM as second screener
+
+```bash
+# See the prompt, the number of records and a rough cost; nothing is sent
+papervisor screen --protocol path/to/protocol.yaml --out ~/reviews/my_review --dry-run
+
+# Try a few records first, then screen the rest (a rerun skips records already answered)
+papervisor screen --protocol path/to/protocol.yaml --out ~/reviews/my_review --limit 20
+papervisor screen --protocol path/to/protocol.yaml --out ~/reviews/my_review
+
+# Screen in the browser as usual; then look again at the records where you and the LLM disagree
+papervisor web --protocol path/to/protocol.yaml --out ~/reviews/my_review
+
+# Agreement, kappa, recall and a draft methods paragraph
+papervisor screen-report --protocol path/to/protocol.yaml --out ~/reviews/my_review
+```
+
+Many reviews have two people screen every record and settle their disagreements. Here one of the two is an LLM, so it adds a check instead of replacing a person: it can catch records excluded too quickly, and it never decides a record. This follows the 2025 position of Cochrane, the Campbell Collaboration, JBI and CEE on AI in evidence synthesis: the reviewers stay accountable for every decision and report the tool's use.
+
+- **Criteria:** list the inclusion and exclusion criteria under `criteria` in the protocol, each a code (`IC1`, `EC2`...) and one sentence (see [the example](examples/protocol.example.yaml)). The LLM screens against that text, and every answer records its `criteria_version`, which changes whenever the wording does.
+- **What it answers:** for each record, `include`, `exclude` (naming the exclusion criterion) or `borderline`, with a short reason. It is told to answer `borderline` when unsure, since a wrong exclusion is the costly error. An answer that names no valid criterion is an error, kept in the run and retried by the next run.
+- **Where it goes:** into the record's `llm_screen` field, never into the decisions. PRISMA, `screen_decision` and the browser's "To screen" list show only your decisions.
+- **What is sent:** each record's title, year, venue and abstract, with the criteria and a fixed instruction. Never a full text.
+- **What is kept:** a `runs/{timestamp}/` folder (`kind: llm_screening`) with the model, the effort, the prompt and criteria versions, and `responses.jsonl`: per record, the text sent and the answer as received. A rerun can give other answers, so this file is the record.
+- **Model and access:** Anthropic's Claude, `claude-opus-5-5` at effort `low` by default (`--model`, `--effort`). Install the `llm` extra and sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`. Each record is a paid API call: `--dry-run` estimates the cost first. `--workers` (default 4) sets how many records are asked about at once.
+- **Reruns:** a record is skipped when the same model already answered it from the same text: the same prompt, criteria and record. A record whose text changed (say an abstract found by a later search) is asked again; `--redo` asks for every record. Ctrl-C stops a run: requests not yet sent are dropped, and the answers to those already sent are kept.
+- **Reading its answers:** in the browser (`papervisor web`), screening is blind. A record's page says the LLM has answered, but shows the answer only once you have decided at that stage, so it cannot sway you. The "Person and LLM disagree" list then gathers the records where one of you excluded and the other did not (include and borderline count as the same side), for you to look at again; change your decision there if you agree with the LLM. `papervisor web --show-llm` shows the answers at once, for a review that chooses not to screen blind.
+- **Reporting it:** `papervisor screen-report` compares the records both of you screened, with include and borderline counted as one side and exclude as the other. It gives percent agreement, Cohen's kappa and the 3×3 table, all on your *first* decision at each stage: made before the LLM's answer was shown, it is your independent judgement, so decisions you change after looking at the disagreements do not inflate the agreement (the report counts them apart). Recall uses your current decisions: of the records you include, how many the LLM let through (and, once you have full-text decisions, how many of your full-text includes it let through at title/abstract). Recall is the figure to watch, since a record the LLM would have excluded is one it would have lost. Answers given against an earlier wording of the criteria are left out of every figure and counted apart; `papervisor screen` asks again for them. It writes `reviews/screening_report_{date}.md` in the review folder, ending with a draft paragraph for your methods section: model, effort, prompt and criteria versions, dates, records screened and the figures. The overview page in the browser shows agreement and recall as you go. `--stage full_text` reports at full text instead.
+
 #### Snowballing
 
 ```bash
@@ -179,7 +328,7 @@ papervisor fulltext --protocol path/to/protocol.yaml --out ~/reviews/my_review -
 papervisor fulltext --protocol path/to/protocol.yaml --out ~/reviews/my_review
 ```
 
-Each PDF goes to `{out}/fulltext/`, named after its `record_id`, with its text next to it (`.txt`). Links are tried cheapest first:
+Each PDF goes to `{out}/fulltext/`, named after its `record_id`, with its text next to it (`.txt`). The text has a form feed (`\f`, as `pdftotext` writes) between two pages, so a passage can be traced to its page. Links are tried cheapest first:
 1. the record's open-access link (for HAL, its `/document` too);
 2. arXiv;
 3. by DOI: OpenAlex, Semantic Scholar, and Unpaywall (only if `PAPERVISOR_CONTACT_EMAIL` is set, since Unpaywall asks for a real address);
@@ -192,10 +341,11 @@ A download counts only if it really is a PDF (under 100 MB, arriving within 2 mi
 | `--select all` | Every record, not only those sought |
 | `--record ID` | Only this record (repeatable), even if it has a PDF already |
 | `--retry` | Also records whose PDF was not found last time |
+| `--reextract` | Download nothing: extract the text of every PDF already there again (or of the `--record` ones). Texts extracted before pages were marked have no `fulltext_pages`; this marks their pages. If a PDF is replaced meanwhile, that record is left as it is. |
 
 The record's fields say what happened:
 - **`fulltext_status`:** `extracted` (PDF and text), `retrieved` (a PDF without text, such as a scan), `not_found` (no link anywhere) or `not_retrieved` (links, but none gave a PDF). PRISMA counts the last two as "reports not retrieved".
-- **Other fields:** `fulltext_path` and `fulltext_text_path` (relative to `--out`), `fulltext_source` (the link, or `upload`), `fulltext_error` and `fulltext_at`.
+- **Other fields:** `fulltext_path` and `fulltext_text_path` (relative to `--out`), `fulltext_pages` (the PDF's page count), `fulltext_source` (the link, or `upload`), `fulltext_error` and `fulltext_at`.
 
 A record that already has a PDF keeps it if a new attempt finds none. When nothing is found, give a link or upload the file in the browser.
 
@@ -209,12 +359,52 @@ papervisor web --protocol path/to/protocol.yaml --out ~/reviews/my_review --revi
 One server shows one review, read from `corpus.jsonl` in `--out`; nothing about the review is kept anywhere else. To open another review, stop the server and start it with that review's `--protocol` and `--out`.
 
 - **Overview:** counts by current decision, and the PRISMA flow.
-- **Records:** every record, filtered by decision (to screen, included, excluded, borderline) and searched by title, author, venue or id.
+- **Protocol:** edit the protocol, with a preview before anything is written (see [the protocol page](#the-protocol-page)).
+- **Search:** what each query returned, and running the searches (see [the search page](#the-search-page)).
+- **Records:** every record, filtered by decision (to screen, included, excluded, borderline, and, once `papervisor screen` has run, where you and the LLM disagree) and searched by title, author, venue or id.
 - **A record:** its metadata, abstract and links, its decision at each stage, and its history. Records are addressed by `record_id`; an old id from `aliases` leads to the current record.
 - **Full text:** its status, links to open the PDF and its text, and three ways to get it: find and download (as `papervisor fulltext`), download from a link you give, or upload a file.
-- **Deciding:** include, exclude or borderline, with an optional criterion and reason, at title/abstract, or at full text once the record has its full text (`fulltext_path`). By default the next record to screen opens after each decision.
+- **Deciding:** include, exclude or borderline, with an optional criterion (chosen from the protocol's `criteria` when it has them) and reason, at title/abstract, or at full text once the record has its full text (`fulltext_path`). By default the next record to screen opens after each decision.
 
 A decision made here goes through the same path as `import-decisions`: it is checked, kept in `screening_history` (source `web`), marked `human_override` with `--reviewer` as `screened_by`, and `prisma.json` is recomputed. Commands run while the server is up show at once. Commands that write the corpus and the web UI take turns through a lock file (`.corpus.lock`), so neither loses the other's changes. The server listens on this computer only, unless `--host` says otherwise. It also answers only requests addressed to this computer (`localhost`, `127.0.0.1`), to `--host`, or to names given with `--allow-host`, so a web page cannot reach it under another name (DNS rebinding).
+
+##### The protocol page
+
+"Protocol" shows the protocol as a form: title, research questions, criteria, filters, blocks, queries, seeds and validation papers.
+
+- **Blocks** are one term per line, with the queries that use each. Renaming a block renames it in its queries.
+- **Queries** tick the blocks they AND. The exact query each source would receive is shown below them and follows the form as you edit. A raw query has one text field per source.
+- **Criteria:** the page says how many decisions and LLM answers were made under the current `criteria_version`, which changes with any code or sentence.
+- **Preview, then confirm:** "Preview the change" shows what would change, in words and line by line. Nothing is written before you confirm. An invalid edit is not saved; the validator's problems appear next to the block, query or section they concern.
+- **Version:** a change to the search asks for a new version and a one-line reason, added to the change log shown at the foot of the page.
+- **A file changed on disk** while you were editing is not overwritten: the page shows what changed in the file and your edit.
+- **Count on OpenAlex:** a button on each block counts its saved terms, one request per term, and shows the counts in place. Opening or editing the page sends nothing, and the counts are hidden once the saved protocol changes.
+- **Seeds and validation papers** are one per line: a DOI, a title, `title | year`, or `DOI | title | year` where a part may be left empty.
+
+The protocol's `id` is not edited here: the runs in the review folder are matched to the protocol by it.
+
+##### The search page
+
+"Search" shows the table of `papervisor search-status`, with every count a link to those records, and runs the searches.
+
+- **Run:** tick the sources and press the button. One job runs the searches, then the merge (`dedupe`), then the seed check (`protocol check-seeds`), through the same code as the commands. If no search ends well, nothing is merged.
+- **While it runs:** a line per query and source (waiting, running with the page and records so far, done with its count, or failed with the error), and the retries. The page refreshes by itself, and a reload still shows the running job. One job runs at a time per review; a second start is refused.
+- **Stop** ends the job after the request in flight. The run is left without `run.json` and is not merged, as after Ctrl-C on the command line. A job can be stopped while it searches; once the run is written, the merge and the seed check finish.
+- **Keys:** the page says which of `OPENALEX_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY` and `PAPERVISOR_CONTACT_EMAIL` the server's environment has, never their values. Set them before starting `papervisor web`.
+- **Seed check:** the latest report as a table, with the reasons for each paper not found.
+- **Records by query and source:** the records list has a filter for the query and the source that found a record, and "found only by" a query. They combine with the decision filter and the text search, so "to screen, found only by q3" is one link from the table. A count per source links to the records of its run only, since the corpus also keeps the records of earlier runs.
+
+The job's state is kept in memory, and its outcome in `job.json` in the run folder. Stopping the server stops a running job.
+
+##### The search review page
+
+"Search review" lists the reviews in `reviews/`, newest first, each with its decisions counted and whether it was applied. A review opens as one card per suggestion: its PRESS heading, priority, reason and proposed change.
+
+- **Per term:** a suggestion that adds or removes terms has a checkbox per term, with the extra results each term would bring per query when the review was run with `--count`. Tick the terms to take and choose "Accept the ticked terms": all of them is accepted, some is partly accepted. Other suggestions have accept and reject, and a box for what you changed by hand.
+- **Save decisions** writes the decisions file only, so you can decide over several sittings. The protocol is not touched.
+- **Preview:** each block before and after, the new version number (you can change it), the suggestions still pending and the file's diff. Nothing is written until you confirm there.
+- **Write the protocol** does what `protocol review-apply --yes` does, through the same code. The page then says the review was applied, and that the searches were edited since their last run.
+
 
 #### Migrating a project of the older web UI
 

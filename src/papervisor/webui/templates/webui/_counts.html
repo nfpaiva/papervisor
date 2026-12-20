@@ -1,0 +1,6 @@
+{% if error %}<div class="exclude">{{ error }}</div>{% endif %}
+{% if rows %}
+<table class="terms"><tbody>
+  {% for count in rows %}<tr><td>{{ count.term }}</td><td class="muted">{% if count.error %}failed: {{ count.error }}{% else %}{{ "{:,}".format(count.results) }} on OpenAlex{% endif %}</td></tr>{% endfor %}
+</tbody></table>
+{% endif %}

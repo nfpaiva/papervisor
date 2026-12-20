@@ -320,3 +320,21 @@ def test_failed_bodies_are_redacted_in_any_encoding(encoding: str) -> None:
     body = "{bad ?api_key=KEY123&mailto=me%40x.org from me@x.org".encode(encoding)
     redacted = redact_bytes(body, env_secrets(env)).decode(encoding)
     assert redacted == "{bad ?api_key=***&mailto=*** from ***"
+
+
+def test_on_retry_is_told_of_each_retry_but_not_of_giving_up() -> None:
+    """The hook gets the problem and the wait; the last attempt has no retry."""
+    seen: List[Any] = []
+    outcomes = [FakeResponse(429, {"Retry-After": "7"}), FakeResponse(503)] + [
+        FakeResponse(503)
+    ]
+    client, _, _ = make_client(
+        outcomes,
+        min_interval=0,
+        max_retries=2,
+        backoff=2.0,
+        on_retry=lambda problem, wait: seen.append((problem, wait)),
+    )
+    with pytest.raises(SearchError, match="gave up after 3 attempts"):
+        client.get("https://x")
+    assert seen == [("HTTP 429", 7.0), ("HTTP 503", 4.0)]

@@ -236,6 +236,137 @@ def test_seed_errors(seed: Any, message: str) -> None:
     assert any(e.startswith(message) for e in errors), errors
 
 
+def test_validation_papers_are_parsed_like_seeds() -> None:
+    """``validation`` takes DOIs, titles and mappings, apart from ``seeds``."""
+    protocol = parse_protocol(
+        minimal(
+            seeds=["10.1000/seed"],
+            validation=[
+                "https://doi.org/10.1145/ABC",
+                "A known paper",
+                {"title": "Another known paper", "year": 2019},
+            ],
+        )
+    )
+    assert protocol.seeds == (Seed(doi="10.1000/seed"),)
+    assert protocol.validation == (
+        Seed(doi="10.1145/abc"),
+        Seed(title="A known paper"),
+        Seed(title="Another known paper", year=2019),
+    )
+    assert parse_protocol(minimal()).validation == ()
+
+
+@pytest.mark.parametrize(
+    "value, message",
+    [
+        (["10.1000/ok", {"doi": "nope"}], "validation[1].doi: 'nope' is not a DOI"),
+        ([{"title": "x", "url": "y"}], "validation[0]: unknown key 'url'"),
+        ("10.1000/x", "validation: must be a list of DOIs or titles"),
+    ],
+)
+def test_validation_errors(value: Any, message: str) -> None:
+    """Invalid validation entries are reported under ``validation``."""
+    errors = errors_of(minimal(validation=value))
+    assert any(e.startswith(message) for e in errors), errors
+
+
+def test_research_questions_are_parsed() -> None:
+    """Research questions map a query's rq tag to the question's text."""
+    protocol = parse_protocol(
+        minimal(research_questions={"RQ1": "  How are  calls routed?  "})
+    )
+    assert protocol.research_questions == {"RQ1": "How are calls routed?"}
+    assert parse_protocol(minimal()).research_questions == {}
+
+
+@pytest.mark.parametrize(
+    "value, message",
+    [
+        (["RQ1"], "research_questions: must map each tag to its text"),
+        ({"RQ1": ""}, "research_questions.RQ1: must be the question's text"),
+        (
+            {"RQ2": "Another question"},
+            "queries.q1.rq: 'RQ1' is not in research_questions",
+        ),
+    ],
+)
+def test_research_question_errors(value: Any, message: str) -> None:
+    """Bad research questions, and rq tags they do not define, are reported."""
+    errors = errors_of(minimal(research_questions=value))
+    assert any(e.startswith(message) for e in errors), errors
+
+
+CRITERIA = {
+    "include": {"IC1": "  Uses AI   in a contact center  "},
+    "exclude": {"EC1": "Not about contact centers", "EC2": "No evaluation"},
+}
+
+
+def test_criteria_are_parsed_with_a_version() -> None:
+    """Criteria map codes to their text; the version follows the text."""
+    criteria = parse_protocol(minimal(criteria=CRITERIA)).criteria
+    assert criteria.include == {"IC1": "Uses AI in a contact center"}
+    assert criteria.codes == ("IC1", "EC1", "EC2")
+    assert criteria.version.startswith("c-") and len(criteria.version) == 10
+    reordered = {
+        "exclude": dict(reversed(CRITERIA["exclude"].items())),
+        "include": CRITERIA["include"],
+    }
+    assert parse_protocol(minimal(criteria=reordered)).criteria.version == (
+        criteria.version
+    )
+    reworded = {**CRITERIA, "exclude": {**CRITERIA["exclude"], "EC2": "No data"}}
+    assert parse_protocol(minimal(criteria=reworded)).criteria.version != (
+        criteria.version
+    )
+    assert not parse_protocol(minimal()).criteria
+
+
+@pytest.mark.parametrize(
+    "value, message",
+    [
+        (["EC1"], "criteria: must have 'include' and 'exclude'"),
+        ({"include": {"IC1": "x"}}, "criteria.exclude: must list at least one"),
+        ({"exclude": {"EC1": ""}}, "criteria.exclude.EC1: must be the criterion's"),
+        ({"exclude": ["EC1"]}, "criteria.exclude: must map each code"),
+        ({"exclude": {"E C1": "x"}}, "criteria.exclude.E C1: code must start"),
+        ({"exclude": {"EC1": "x"}, "other": {}}, "criteria: unknown key 'other'"),
+        (
+            {"include": {"C1": "x"}, "exclude": {"C1": "y"}},
+            "criteria.exclude.C1: repeats criteria.include.C1",
+        ),
+        (
+            {"include": {"C1": "x"}, "exclude": {"c1": "y"}},
+            "criteria.exclude.c1: repeats criteria.include.C1 (codes ignore case)",
+        ),
+        (
+            {"exclude": {"EC1": "x", "ec1": "y"}},
+            "criteria.exclude.ec1: repeats criteria.exclude.EC1",
+        ),
+    ],
+)
+def test_criteria_errors(value: Any, message: str) -> None:
+    """Badly written criteria are reported."""
+    errors = errors_of(minimal(criteria=value))
+    assert any(e.startswith(message) for e in errors), errors
+
+
+def test_validate_counts_the_criteria(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """protocol validate shows how many criteria there are, and their version."""
+    path = tmp_path / "protocol.yaml"
+    path.write_text(yaml.safe_dump(minimal(criteria=CRITERIA)), encoding="utf-8")
+    assert run_cli(monkeypatch, "protocol", "validate", "--protocol", str(path)) == 0
+    assert "criteria 1 include, 2 exclude (c-" in capsys.readouterr().out
+
+
+def test_legacy_protocol_has_no_validation_papers() -> None:
+    """A legacy search_queries.yaml has no validation list."""
+    assert load_protocol(DEMO_LEGACY).validation == ()
+
+
 @pytest.mark.parametrize(
     "value, expected",
     [
@@ -430,8 +561,20 @@ def test_cli_validate(monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:
     out = capsys.readouterr().out
     assert code == 0
     assert "OK: protocol 'contact_center_ai' version 1.0" in out
-    assert "2 queries x 4 sources = 8 searches; 3 seeds" in out
+    assert "2 queries x 4 sources = 8 searches; 3 seeds; 2 research questions" in out
     assert "not applied by semantic_scholar, arxiv, gscholar_pop" in out
+
+
+def test_cli_validate_counts_validation_papers(
+    monkeypatch: pytest.MonkeyPatch, capsys: Any, tmp_path: Path
+) -> None:
+    """``protocol validate`` says how many validation papers there are."""
+    path = tmp_path / "p.yaml"
+    data = minimal(seeds=["10.1000/a"], validation=["10.1000/b", "A title"])
+    path.write_text(yaml.safe_dump(data), "utf-8")
+    code = run_cli(monkeypatch, "protocol", "validate", "--protocol", str(path))
+    assert code == 0
+    assert "1 seeds; 2 validation papers" in capsys.readouterr().out
 
 
 def test_cli_validate_invalid(

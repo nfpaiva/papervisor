@@ -9,7 +9,8 @@ from ..identifiers import make_record_id, normalize_doi
 # search leaves them empty and later steps preserve whatever was filled in.
 # ``screen_stage`` and ``screening_history`` extend the #30 contract so
 # PRISMA can tell title/abstract from full-text decisions (see
-# papervisor.corpus.screening).
+# papervisor.corpus.screening). ``llm_screen`` holds an LLM's answers per
+# stage (#49): never a decision, so PRISMA and the decision fields ignore it.
 SCREENING_FIELDS = (
     "screen_decision",
     "screen_stage",
@@ -19,6 +20,7 @@ SCREENING_FIELDS = (
     "screened_by",
     "human_override",
     "screening_history",
+    "llm_screen",
 )
 FULLTEXT_FIELDS = ("fulltext_path", "fulltext_status")
 

@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from ..identifiers import normalize_doi
 from ..corpus.prisma import PRISMA_JSON, write_prisma
 from ..corpus.screening import corpus_problems
+from ..progress import STEP, ProgressFn, emit
 from .corpus import (
     CORPUS_JSONL,
     DedupeError,
@@ -48,17 +49,28 @@ def run_dedupe(
     out_dir: Path,
     dry_run: bool = False,
     now: Optional[datetime] = None,
+    progress: Optional[ProgressFn] = None,
 ) -> DedupeResult:
     """Deduplicate ``out_dir``'s runs into its corpus; write unless ``dry_run``.
 
     Raises :class:`DedupeError`, before writing anything, if the screening
     data kept from the corpus is invalid: the PRISMA counts need it sound.
+    ``progress`` is told of each run read and when the merge starts.
     """
     out_dir = Path(out_dir)
     existing = read_jsonl(out_dir / CORPUS_JSONL)
-    runs = load_runs(out_dir, protocol_id)
+    runs = load_runs(out_dir, protocol_id, progress)
     items = [Item(record, existing=True) for record in existing]
     items += [Item(record) for record in runs.records]
+    emit(
+        progress,
+        STEP,
+        f"Merging {len(runs.records)} records from {len(runs.runs)} run(s) with "
+        f"{len(existing)} already in the corpus ...",
+        records=len(runs.records),
+        runs=len(runs.runs),
+        corpus=len(existing),
+    )
     clustering = cluster(items)
     records, record_of = _merge_groups(items, clustering)
     _link_versions(records, record_of, items, clustering.links)

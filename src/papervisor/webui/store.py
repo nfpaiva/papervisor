@@ -24,14 +24,23 @@ from ..corpus.prisma import compute_prisma, write_prisma
 from ..corpus.screening import FULL_TEXT, STAGES, current_decisions, furthest
 from ..dedupe.corpus import CORPUS_JSONL, corpus_lock, read_jsonl
 from ..fulltext.files import resolve_inside
+from ..llmscreen.agreement import (
+    compare,
+    disagreeing_stages,
+    disagrees,
+    has_llm_answer,
+    llm_answer,
+    person_decision,
+)
 from ..protocol.loader import load_protocol
 from ..protocol.model import Protocol
+from ..searchstatus import found_by_queries
 
 WEB_SOURCE = "web"
 DEFAULT_REVIEWER = "web"
 
 # List filters: what a record's current decisions must look like.
-FILTERS = ("all", "to_screen", "include", "exclude", "borderline")
+FILTERS = ("all", "to_screen", "include", "exclude", "borderline", "disagree")
 
 
 @dataclass(frozen=True)
@@ -43,6 +52,39 @@ class Decision:
     decision: str
     criterion: str = ""
     reason: str = ""
+
+
+@dataclass(frozen=True)
+class Found:
+    """A filter on who found a record: a query, a source, a run, or all at once.
+
+    One search (a query on a source in a run) must match everything given.
+    With ``only``, the record must have been found by ``query`` and by no
+    other query: what that query alone adds.
+    """
+
+    query: str = ""
+    source: str = ""
+    only: bool = False
+    run: str = ""
+
+    def __bool__(self) -> bool:
+        """Whether the filter asks for anything."""
+        return bool(self.query or self.source or self.run)
+
+    def by(self, record: Dict[str, Any]) -> bool:
+        """Whether a search matching the filter found ``record``."""
+        if not self:
+            return True
+        if self.only and self.query and found_by_queries(record) != {self.query}:
+            return False
+        return any(
+            isinstance(entry, dict)
+            and self.query in ("", entry.get("query_id"))
+            and self.source in ("", entry.get("source"))
+            and self.run in ("", entry.get("run"))
+            for entry in record.get("found_by") or []
+        )
 
 
 @dataclass(frozen=True)
@@ -77,6 +119,15 @@ class ReviewStore:
         self.reviewer = (reviewer or "").strip() or DEFAULT_REVIEWER
         self._snapshot = Snapshot()
         self._reading = threading.Lock()
+
+    def reload_protocol(self) -> None:
+        """Read the protocol file again, after it was changed.
+
+        Raises:
+            ProtocolError: if the file is not a valid protocol as it is now;
+                the protocol read before stays in use.
+        """
+        self.protocol = load_protocol(self.protocol_path)
 
     @property
     def corpus_path(self) -> Path:
@@ -119,15 +170,39 @@ class ReviewStore:
                 for show in FILTERS
             },
             "prisma": compute_prisma(records),
+            "llm_screened": sum(has_llm_answer(record) for record in records),
+            "agreement": [
+                agreement
+                for agreement in (
+                    compare(records, stage, self._criteria_version())
+                    for stage in STAGES
+                )
+                if agreement.compared
+            ],
         }
 
-    def listed(self, show: str = "all", query: str = "") -> List[Dict[str, Any]]:
-        """Records matching a list filter and a text search, in corpus order."""
+    def _criteria_version(self) -> Optional[str]:
+        """The criteria LLM answers must match to be compared, if any."""
+        criteria = self.protocol.criteria
+        return criteria.version if criteria else None
+
+    def llm_screened(self) -> bool:
+        """Whether an LLM has answered for any record (``papervisor screen``)."""
+        return any(has_llm_answer(record) for record in self.records())
+
+    def listed(
+        self, show: str = "all", query: str = "", found: Optional["Found"] = None
+    ) -> List[Dict[str, Any]]:
+        """Records matching a list filter, a text search and who found them.
+
+        The three combine: "to screen, found only by q3" is one list.
+        """
         words = query.lower().split()
+        found = found or Found()
         return [
             record
             for record in self.records()
-            if _shown(record, show) and _matches(record, words)
+            if _shown(record, show) and _matches(record, words) and found.by(record)
         ]
 
     def next_to_screen(self, after: str) -> Optional[Dict[str, Any]]:
@@ -192,6 +267,8 @@ def _shown(record: Dict[str, Any], show: str) -> bool:
     """Whether a record passes a list filter (on its current decision)."""
     if show == "all":
         return True
+    if show == "disagree":
+        return bool(disagreeing_stages(record))
     current = current_decision(record)
     if show == "to_screen":
         return current is None
@@ -218,8 +295,14 @@ __all__ = [
     "Decision",
     "DecisionsError",
     "FILTERS",
+    "Found",
     "ReviewStore",
     "Snapshot",
     "current_decision",
+    "disagreeing_stages",
+    "disagrees",
+    "has_llm_answer",
+    "llm_answer",
+    "person_decision",
     "stages_open",
 ]

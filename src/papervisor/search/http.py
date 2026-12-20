@@ -89,6 +89,8 @@ class PoliteClient:
     at once instead of stalling the run, and later calls fail without a
     request until that time has passed.
     Error messages never contain API keys or contact details.
+    ``on_retry``, when set, is called before each retry with what went wrong
+    and the seconds to wait, so a long wait is not silent.
     ``sleep``, ``clock`` (monotonic) and ``wall_clock`` (Unix time, for
     HTTP-date ``Retry-After`` values) are injectable so tests never wait.
     """
@@ -103,6 +105,7 @@ class PoliteClient:
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
     wall_clock: Callable[[], float] = time.time
+    on_retry: Optional[Callable[[str, float], None]] = None
     _last_request: Optional[float] = field(default=None, init=False, repr=False)
     _not_before: float = field(default=float("-inf"), init=False, repr=False)
     _blocked_until: float = field(default=float("-inf"), init=False, repr=False)
@@ -138,7 +141,7 @@ class PoliteClient:
             except (requests.ConnectionError, requests.Timeout) as exc:
                 # The exception text can hold the full URL, key included.
                 last_problem = type(exc).__name__
-                self._back_off(attempt, None)
+                self._retrying(attempt, last_problem, self._back_off(attempt, None))
                 continue
             except requests.RequestException as exc:
                 # e.g. InvalidHeader, whose text holds the header (the key).
@@ -151,10 +154,16 @@ class PoliteClient:
             if response.status_code not in RETRY_STATUSES:
                 return self._checked(response, secrets)
             last_problem = f"HTTP {response.status_code}"
-            self._back_off(attempt, response.headers)
+            delay = self._back_off(attempt, response.headers)
+            self._retrying(attempt, last_problem, delay)
         raise SearchError(
             f"gave up after {self.max_retries + 1} attempts: {last_problem}"
         )
+
+    def _retrying(self, attempt: int, problem: str, delay: float) -> None:
+        """Tell ``on_retry`` about a retry; the last attempt has none."""
+        if self.on_retry is not None and attempt < self.max_retries:
+            self.on_retry(problem, delay)
 
     def _check_not_blocked(self) -> None:
         """Fail at once while a long server-requested wait is still running."""
@@ -185,9 +194,13 @@ class PoliteClient:
                 self.sleep(target - now)
             self._last_request = now
 
-    def _back_off(self, attempt: int, headers: Optional[Mapping[str, str]]) -> None:
-        """Set the earliest time of the next request after a failed attempt."""
+    def _back_off(self, attempt: int, headers: Optional[Mapping[str, str]]) -> float:
+        """Set the earliest time of the next request after a failed attempt.
+
+        Returns the wait asked for, in seconds.
+        """
         requested = _retry_after(headers, self.wall_clock())
+        delay: float
         if requested is None:
             delay = min(self.backoff * 2**attempt, self.max_backoff)
         elif requested > self.max_retry_after:
@@ -201,6 +214,7 @@ class PoliteClient:
             delay = requested
         with self._state:  # threads backing off at once keep the longest wait
             self._not_before = max(self._not_before, self.clock() + delay)
+        return delay
 
     @staticmethod
     def _checked(response: Any, secrets: "frozenset[str]") -> Any:

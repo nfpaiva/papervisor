@@ -1,0 +1,24 @@
+{% if job %}
+<div class="card" id="job-state" data-running="{{ 'yes' if job.running else 'no' }}">
+  <h2 style="margin-top:0">{% if job.running %}Running{% if job.stopping %} (stopping after the request in flight){% endif %}{% else %}Last run from this page: <span class="state-{{ job.state }}">{{ job.state }}</span>{% endif %}
+    <span class="muted">{% if job.run_id %}run {{ job.run_id }} · {% endif %}started {{ job.started_at }}{% if job.finished_at %} · ended {{ job.finished_at }}{% endif %}</span></h2>
+  {% if job.error %}<p class="exclude">{{ job.error }}</p>{% endif %}
+  {% if job.state == "stopped" %}<p class="muted">The run folder has no <code>run.json</code>, so its records are not merged: the merge skips it.</p>{% endif %}
+  <table>
+    <tbody>
+    {% for step in job.steps %}
+      <tr><th style="width:14rem">{{ loop.index }}. {{ step.label }}</th><td><span class="state-{{ step.state }}">{{ step.state }}</span>{% if step.text %} · {{ step.text }}{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>Source</th><th>Query</th><th>State</th></tr></thead>
+    <tbody>
+    {% for line in job.lines.values() %}
+      <tr><td>{{ line.source }}</td><td>{{ line.query_id }}</td><td class="state-{{ line.state }}">{{ line.text }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% for note in job.notes %}<div class="muted">{{ note }}</div>{% endfor %}
+</div>
+{% endif %}

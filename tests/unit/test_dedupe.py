@@ -703,3 +703,39 @@ def test_cli_without_runs_fails(
         monkeypatch, "dedupe", "--protocol", protocol, "--out", str(tmp_path / "none")
     )
     assert code == 1 and "run 'papervisor search' first" in capsys.readouterr().err
+
+
+# --- progress (#65) -----------------------------------------------------------
+
+
+def test_progress_reports_each_run_read(tmp_path: Path) -> None:
+    """One event per run read, then one when the merge starts."""
+    add_run(tmp_path, "r1", [rec("openalex", doi="10.1000/a")])
+    add_run(
+        tmp_path, "r2", [rec("arxiv", doi="10.1000/a"), rec("arxiv", title="B c d")]
+    )
+    (tmp_path / "runs" / "r3").mkdir()
+    events: List[Any] = []
+    run_dedupe("demo", tmp_path, now=NOW, progress=events.append)
+    assert [e.message for e in events] == [
+        "Read run r1: 1 records",
+        "Read run r2: 2 records",
+        "Merging 3 records from 2 run(s) with 0 already in the corpus ...",
+    ]
+    assert events[1].data == {"run": "r2", "records": 2}
+
+
+def test_cli_progress_goes_to_stderr_unless_quiet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``dedupe`` prints progress on stderr; --quiet prints none."""
+    out = tmp_path / "out"
+    add_run(out, "r1", [rec("openalex", doi="10.1000/a")])
+    argv = ["dedupe", "--protocol", str(write_protocol(tmp_path)), "--out", str(out)]
+    assert run_cli(monkeypatch, *argv, "--dry-run") == 0
+    loud = capsys.readouterr()
+    assert "Read run r1: 1 records" in loud.err
+    assert "Read run" not in loud.out
+    assert run_cli(monkeypatch, *argv, "--dry-run", "--quiet") == 0
+    quiet = capsys.readouterr()
+    assert quiet.err == "" and quiet.out == loud.out

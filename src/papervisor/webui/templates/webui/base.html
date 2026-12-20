@@ -43,6 +43,14 @@
     dd { margin: 0; }
     .stage { border-top: 1px solid var(--line); padding-top: .8rem; margin-top: .8rem; }
     .stage:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+    .llm { margin: .3rem 0 .2rem; padding: .3rem .6rem; border-left: 3px solid var(--line); }
+    .llm.disagrees { border-left-color: var(--exclude); }
+    .added { color: var(--include); } .removed { color: var(--exclude); text-decoration: line-through; }
+    .notice { border-left: 3px solid var(--borderline); padding: .5rem .9rem; background: var(--card); margin-bottom: 1rem; }
+    .flash { white-space: pre-line; }
+    .terms td, .terms th { padding: .25rem .6rem; }
+    .num { text-align: right; white-space: nowrap; }
+    .state-done { color: var(--include); } .state-failed, .state-stopped { color: var(--exclude); } .state-running { color: var(--accent); font-weight: 600; }
     .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin: .4rem 0; }
   </style>
 </head>
@@ -52,6 +60,9 @@
     <a href="{{ url_for('overview') }}" class="{{ 'here' if request.endpoint == 'overview' }}">Overview</a>
     <a href="{{ url_for('records') }}" class="{{ 'here' if request.endpoint == 'records' }}">Records</a>
     <a href="{{ url_for('records', show='to_screen') }}">To screen</a>
+    <a href="{{ url_for('protocol_page') }}" class="{{ 'here' if request.endpoint in ('protocol_page', 'protocol_preview', 'protocol_save') }}">Protocol</a>
+    <a href="{{ url_for('search') }}" class="{{ 'here' if request.endpoint == 'search' }}">Search</a>
+    <a href="{{ url_for('reviews') }}" class="{{ 'here' if request.endpoint in ('reviews', 'review', 'review_apply') }}">Search review</a>
   </header>
   <main>
     {% for category, message in get_flashed_messages(with_categories=true) %}
