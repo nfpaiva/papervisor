@@ -107,7 +107,7 @@ Warning: most records of these searches do not contain the query's terms in the 
 | OpenAlex | `OPENALEX_API_KEY` (free key, recommended) | Searches **title and abstract** (`title_and_abstract.search`), not full text. Without a key: a small daily budget per IP and at most 10,000 results per query. |
 | Semantic Scholar | `SEMANTIC_SCHOLAR_API_KEY` (optional) | Bulk search, up to 1,000 per request. Without a key requests are often throttled (HTTP 429) and retried. |
 | arXiv | none | One request every 3 seconds, as arXiv asks. |
-| Publish or Perish (`gscholar_pop`) | none | Google Scholar has no API: export each query from Publish or Perish to CSV and point the query's `pop_csv` at it (relative to the protocol file). Queries without an export are reported as `missing_import`. |
+| Publish or Perish (`gscholar_pop`) | none | Google Scholar has no API: export each query from Publish or Perish to CSV and point the query's `pop_csv` at it (relative to the protocol file). Queries without an export are reported as `missing_import`. Rows dated outside `year_from`-`year_to` are left out and counted; rows without a year are kept. |
 
 API keys are read from the environment only and are never written to `run.json`. `PAPERVISOR_CONTACT_EMAIL`, if set, is sent to OpenAlex as `mailto` and is not recorded either. See [.env.example](../.env.example).
 
