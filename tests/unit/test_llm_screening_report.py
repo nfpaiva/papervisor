@@ -206,6 +206,78 @@ def test_the_report_file(tmp_path: Path) -> None:
     assert again.path.name == "screening_report_2026-12-16-2.md"
 
 
+def full_text_record(n: int, person: str, llm: str, **answer: Any) -> Dict[str, Any]:
+    """Record ``n`` decided and answered at full text."""
+    data = record(n, "include", llm, full_text=person, **answer)
+    data["llm_screen"] = {"full_text": data["llm_screen"]["title_abstract"]}
+    return data
+
+
+def test_the_full_text_report_says_what_was_flagged_cut_and_not_screened(
+    tmp_path: Path,
+) -> None:
+    """The facts of the stage, and a methods paragraph that states them."""
+    out = tmp_path / "out"
+    cut = {"cut": {"from_page": 30, "heading": "References", "chars": 9}}
+    records = [
+        full_text_record(1, "include", "include"),
+        full_text_record(
+            2, "include", "exclude", flags=["quote 1: not found in the text"]
+        ),
+        full_text_record(3, "exclude", "exclude", text=cut),
+        record(4, "include"),  # passed title/abstract, no text to send
+    ]
+    write_corpus(out, records)
+    protocol = load_protocol(write_protocol(tmp_path))
+    report = write_report(protocol, out, "full_text", NOW)
+    assert report.not_screened == {"doi:10.1000/4": "no_text"}
+    text = report.text
+    assert "- Stage: full text" in text and "- LLM answers: 3" in text
+    assert "or missing): 1" in text
+    assert "(over 400,000 characters): 1" in text
+    assert "- Records not screened by the LLM: 1" in text
+    assert (
+        "  - no extracted text (no PDF, or a PDF without text such as a scan): doi:10.1000/4"
+        in text
+    )
+    assert "- Agreement: 2 of 3 (67%)" in text
+    paragraph = text.split("## Methods paragraph\n\n", 1)[1]
+    assert "Full texts were screened by the reviewer" in paragraph
+    assert (
+        "the text extracted from the PDF, with the page of each passage marked"
+        in paragraph
+    )
+    assert (
+        "had to quote the passages supporting its answer, each with its page"
+        in paragraph
+    )
+    assert "1 record had an answer with a quote that was not found" in paragraph
+    assert "was flagged to the reviewer" in paragraph
+    assert "For 1 record, longer than 400,000 characters, the references" in paragraph
+    assert (
+        "did not screen 1 record (1: no extracted text); the reviewer screened them alone"
+        in paragraph
+    )
+    assert "Tables and figures are often lost" in paragraph
+    assert "title, year, venue and abstract" not in paragraph
+
+
+def test_a_full_text_report_without_problems_says_so(tmp_path: Path) -> None:
+    """No flag, no cut, nothing missing: the paragraph is shorter."""
+    out = tmp_path / "out"
+    write_corpus(out, [full_text_record(1, "include", "include")])
+    report = write_report(
+        load_protocol(write_protocol(tmp_path)), out, "full_text", NOW
+    )
+    paragraph = report.text.split("## Methods paragraph\n\n", 1)[1]
+    assert "Every quote was checked against the text sent: all were found." in paragraph
+    assert (
+        "did not screen" not in paragraph
+        and "references and appendices" not in paragraph
+    )
+    assert "- Records not screened by the LLM: 0" in report.text
+
+
 def test_the_paragraph_names_what_actually_answered(tmp_path: Path) -> None:
     """Fallback models, title-only records, several dates, current criteria."""
     records = [
