@@ -41,7 +41,7 @@ import math
 import os
 import secrets
 from pathlib import Path
-from typing import Any, Dict, Iterable, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from flask import (
     Flask,
@@ -56,7 +56,9 @@ from flask import (
 from ..corpus.prisma import render_prisma
 from ..corpus.screening import (
     DECISIONS,
+    EXCLUDE,
     FULL_TEXT,
+    INCLUDE,
     STAGES,
     TITLE_ABSTRACT,
     current_decisions,
@@ -64,6 +66,7 @@ from ..corpus.screening import (
 from ..fulltext.fetch import MAX_PDF_BYTES
 from ..fulltext.files import resolve_inside
 from ..fulltext.runner import Retriever
+from ..protocol.model import Criteria
 from .forms import form_token, require_token
 from .fulltext_routes import register_fulltext_routes
 from .jobs import JobRunner
@@ -253,12 +256,16 @@ def create_app(
                 flash(problem, "error")
             return redirect(url_for("record", id=found["record_id"]))
         label = f"{STAGE_LABELS[stage]}: {decision.decision}"
+        warnings = criterion_warnings(decision, store.protocol.criteria)
         if result.applied:
             flash(f"Saved ({label}).", "success")
         else:
             flash(f"Already recorded ({label}).", "info")
-        target = _next_target(store, found["record_id"])
-        return redirect(target)
+        for warning in warnings:
+            flash(warning, "error")
+        if warnings:  # stay, so the slip can be put right at once
+            return redirect(url_for("record", id=found["record_id"]))
+        return redirect(_next_target(store, found["record_id"]))
 
     @app.errorhandler(400)
     @app.errorhandler(404)
@@ -282,6 +289,29 @@ def guard_hosts(app: Flask, allowed_hosts: Iterable[str]) -> None:
         """Refuse a request for a host name this server does not answer to."""
         if _hostname(request.host) not in hosts:
             abort(400, "Unknown host: open the review at http://127.0.0.1.")
+
+
+def criterion_warnings(decision: Decision, criteria: Optional[Criteria]) -> List[str]:
+    """What looks like a slip in a decision's criterion (#86).
+
+    An exclusion without a criterion is counted by PRISMA as "(no
+    criterion)"; an exclusion naming an inclusion criterion, or the other
+    way round, is most likely the wrong code. Neither is refused.
+    """
+    code = decision.criterion.strip()
+    include = list(criteria.include) if criteria else []
+    exclude = list(criteria.exclude) if criteria else []
+    if decision.decision == EXCLUDE and not code:
+        hint = f" Decide again with one of {', '.join(exclude)}." if exclude else ""
+        return [
+            "Saved without a criterion: PRISMA counts this exclusion as "
+            f"'(no criterion)'.{hint}"
+        ]
+    if decision.decision == EXCLUDE and code in include:
+        return [f"{code} is an inclusion criterion, but the record was excluded."]
+    if decision.decision == INCLUDE and code in exclude:
+        return [f"{code} is an exclusion criterion, but the record was included."]
+    return []
 
 
 def _records_link(show: str, query: str, found: Found) -> Any:

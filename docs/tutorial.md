@@ -292,7 +292,7 @@ Click a title to open the record:
 
 Under **Decision**, the **Title/abstract** form has:
 
-- **Criterion:** the code of the inclusion or exclusion criterion that applies, such as `IC1` or `EC2`. PRISMA counts exclusions per criterion, so use the same codes throughout.
+- **Criterion:** the code of the inclusion or exclusion criterion that applies, such as `IC1` or `EC2`. PRISMA counts exclusions per criterion, so use the same codes throughout. An exclusion without a criterion is still saved, with a warning, and the record stays open so you can add one.
 - **Reason:** a note in your own words. It is optional.
 - **then next to screen:** when ticked, the next record with no decision opens after you decide.
 - **Include**, **Exclude** or **Borderline:** records the decision. Use borderline when the title and abstract are not enough, and the full text will tell.

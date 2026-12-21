@@ -285,6 +285,23 @@ def decided(record_id: str, *entries: Any, **fields: Any) -> Dict[str, Any]:
     return record(record_id, screening_history=history, **fields)
 
 
+def test_prisma_counts_a_record_once_per_search_that_found_it() -> None:
+    """Two queries of one source finding a paper make one duplicate; a rerun none."""
+    q1 = {"source": "gscholar_pop", "query_id": "q1", "run": "r1"}
+    q2 = {"source": "gscholar_pop", "query_id": "q2", "run": "r1"}
+    records = [
+        decided("1", found_by=[q1, q2]),
+        decided("2", found_by=[q1, {**q1, "run": "r2"}]),
+        decided("3", found_by=[q2, {"source": "arxiv", "query_id": "q2", "run": "r1"}]),
+    ]
+    assert compute_prisma(records)["identification"] == {
+        "databases": {"arxiv": 1, "gscholar_pop": 4},
+        "records_identified": 5,
+        "duplicates_removed": 2,
+        "other_methods": {"snowballing": 0},
+    }
+
+
 def test_prisma_counts_each_stage() -> None:
     """Identification, both screening stages, and included studies."""
     ta, ft = "title_abstract", "full_text"
