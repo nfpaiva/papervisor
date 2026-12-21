@@ -361,7 +361,7 @@ papervisor export --protocol examples/protocol.example.yaml --out ~/reviews/cont
 ```
 
 ```text
-Exported 28 records: corpus.csv, prisma.json
+Exported 27 records: corpus.csv, prisma.json
 Wrote 1 records included at full text: /home/you/reviews/contact_center/included.bib
 ```
 
