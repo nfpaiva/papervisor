@@ -176,3 +176,5 @@ analysis_output/
 
 # Downloaded PDF files (can be large)
 *.pdf
+# ...except the tutorial's stand-in, for its upload step (#88)
+!examples/fulltext/stand-in.pdf
