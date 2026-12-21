@@ -175,6 +175,8 @@ Google Scholar has no API, so papervisor cannot search it. Instead:
 3. Export the results as CSV, and save the file next to the protocol, for example `pop/q1.csv`.
 4. Set the query's `pop_csv` to that path. `papervisor search` then imports the file as that query's Google Scholar results.
 
+The other sources apply the protocol's years themselves. An export holds whatever years were entered in Publish or Perish, so `papervisor search` leaves out the rows dated outside `year_from`-`year_to`, and says how many. A row without a year is kept.
+
 A query without an export is reported as `missing_import`, and the other sources are searched anyway.
 
 ### Raw queries: when blocks are not enough
@@ -224,8 +226,8 @@ papervisor search --protocol examples/protocol.example.yaml --out ~/reviews/cont
 The output ends with what each query returned:
 
 ```text
-gscholar_pop     q1           18 of 18
-gscholar_pop     q2           17 of 17
+gscholar_pop     q1           17 of 18  (1 row outside the protocol's years 2015-2025 left out)
+gscholar_pop     q2           16 of 17  (1 row outside the protocol's years 2015-2025 left out)
 ```
 
 Merge the results into one corpus. The two queries found some of the same papers, and each paper becomes one record:
@@ -237,11 +239,11 @@ papervisor dedupe --protocol examples/protocol.example.yaml --out ~/reviews/cont
 Among its output:
 
 ```text
-Read 35 records from 1 run(s); merged 7 duplicates.
-Corpus: 0 -> 28 records (28 new).
+Read 33 records from 1 run(s); merged 6 duplicates.
+Corpus: 0 -> 27 records (27 new).
 ```
 
-The review folder now holds `corpus.jsonl`, with the 28 records, and `prisma.json`, with their PRISMA counts.
+The review folder now holds `corpus.jsonl`, with the 27 records, and `prisma.json`, with their PRISMA counts.
 
 ## 3. Open the review in the browser
 
@@ -257,7 +259,7 @@ Open <http://127.0.0.1:5000/>. `--reviewer` is the name stored with each decisio
 
 ## 4. The overview
 
-![The overview: 28 records, all to screen, and the PRISMA flow](images/tutorial/01-overview.png)
+![The overview: 27 records, all to screen, and the PRISMA flow](images/tutorial/01-overview.png)
 
 The top bar has the review's title and three links: **Overview**, **Records**, and **To screen**.
 
@@ -359,7 +361,7 @@ papervisor export --protocol examples/protocol.example.yaml --out ~/reviews/cont
 ```
 
 ```text
-Exported 28 records: corpus.csv, prisma.json
+Exported 27 records: corpus.csv, prisma.json
 Wrote 1 records included at full text: /home/you/reviews/contact_center/included.bib
 ```
 

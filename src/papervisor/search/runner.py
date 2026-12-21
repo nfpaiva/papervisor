@@ -58,6 +58,7 @@ class QueryOutcome:
     error: Optional[str] = None
     requests: List[Dict[str, Any]] = field(default_factory=list)
     term_match: Optional[TermMatch] = None
+    note: Optional[str] = None
 
     @property
     def label(self) -> str:
@@ -75,6 +76,7 @@ class QueryOutcome:
             "error": self.error,
             "requests": self.requests,
             "term_match": self.term_match.to_dict() if self.term_match else None,
+            "note": self.note,
         }
 
 
@@ -223,6 +225,7 @@ class _Step:
             pages=outcome.pages,
             total_available=outcome.total_available,
             error=outcome.error,
+            note=outcome.note,
             term_match=outcome.term_match.to_dict() if outcome.term_match else None,
         )
 
@@ -319,6 +322,7 @@ def _run_query(query: SourceQuery, job: _Job, step: _Step) -> QueryOutcome:
             )
             outcome.requests.append(page.request)
             outcome.total_available = page.total_available
+            outcome.note = page.note or outcome.note
             records.extend(page.records)
             step.page(outcome, len(records))
             if len(records) >= query.max_results:
