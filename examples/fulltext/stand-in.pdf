@@ -1,0 +1,85 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 7 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 694 >>
+stream
+BT
+72 720 Td
+/F1 14 Tf (STAND-IN FULL TEXT FOR THE PAPERVISOR TUTORIAL) Tj
+0 -18 Td
+0 -18 Td
+/F1 11 Tf (This is not the text of any real paper. It is a placeholder that) Tj
+0 -18 Td
+/F1 11 Tf (comes with papervisor's example review, so that the upload and) Tj
+0 -18 Td
+/F1 11 Tf (full-text screening steps can be tried without the real PDF.) Tj
+0 -18 Td
+/F1 11 Tf (Upload it for any record of the example.) Tj
+0 -18 Td
+0 -18 Td
+/F1 12 Tf (Method) Tj
+0 -18 Td
+/F1 11 Tf (A contact center uses machine learning to route incoming calls) Tj
+0 -18 Td
+/F1 11 Tf (in real time. The routing model is trained on past calls and) Tj
+0 -18 Td
+/F1 11 Tf (chooses an agent for each call as it arrives.) Tj
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R /Resources << /Font << /F1 7 0 R >> >> >>
+endobj
+6 0 obj
+<< /Length 476 >>
+stream
+BT
+72 720 Td
+/F1 12 Tf (Evaluation) Tj
+0 -18 Td
+/F1 11 Tf (The routing model is compared with the center's existing rules) Tj
+0 -18 Td
+/F1 11 Tf (in an experiment over four weeks of calls.) Tj
+0 -18 Td
+0 -18 Td
+/F1 12 Tf (Results) Tj
+0 -18 Td
+/F1 11 Tf (The experiment reports shorter waiting times and fewer) Tj
+0 -18 Td
+/F1 11 Tf (transfers between agents than the existing rules.) Tj
+0 -18 Td
+0 -18 Td
+/F1 11 Tf (In a real review, upload the paper's own PDF instead.) Tj
+ET
+endstream
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+8 0 obj
+<< /Title (Stand-in full text for the papervisor tutorial) /Producer (papervisor examples) >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000247 00000 n 
+0000000992 00000 n 
+0000001118 00000 n 
+0000001645 00000 n 
+0000001715 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R /Info 8 0 R >>
+startxref
+1824
+%%EOF

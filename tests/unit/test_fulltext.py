@@ -998,6 +998,9 @@ def test_web_upload_opens_full_text_screening(tmp_path: Path) -> None:
     assert pdf.mimetype == "application/pdf"
     text = client.get("/fulltext/text?id=doi:10.1000/1")
     assert b"reinforcement learning" in text.data
+    assert text.headers["Content-Type"] == "text/plain; charset=utf-8"
+    assert corpus(out)["doi:10.1000/1"]["fulltext_pages"] == 1
+    assert "text extracted (1 page)." in page  # not "1 pages" (#89)
 
 
 def test_web_fetch_and_link_report_what_happened(tmp_path: Path) -> None:
@@ -1033,3 +1036,14 @@ def test_web_full_text_refuses_bad_requests(tmp_path: Path) -> None:
     assert client.get("/fulltext/pdf?id=doi:10.1000/2").status_code == 404
     assert client.get("/fulltext/text?id=doi:10.1000/1").status_code == 404
     assert client.get("/fulltext/pdf?id=doi:nope").status_code == 404
+
+
+def test_the_tutorial_stand_in_pdf_extracts(tmp_path: Path) -> None:
+    """examples/fulltext/stand-in.pdf, for the tutorial's upload step (#88)."""
+    from papervisor.fulltext.fetch import extract_text
+
+    stand_in = Path(__file__).resolve().parents[2] / "examples/fulltext/stand-in.pdf"
+    text, pages = extract_text(stand_in)
+    assert pages == 2
+    assert "not the text of any real paper" in text
+    assert "machine learning to route incoming calls" in text

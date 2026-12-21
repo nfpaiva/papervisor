@@ -40,8 +40,9 @@ whose domain is pointed at 127.0.0.1 (DNS rebinding) cannot read the corpus.
 import math
 import os
 import secrets
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from flask import (
     Flask,
@@ -56,7 +57,9 @@ from flask import (
 from ..corpus.prisma import render_prisma
 from ..corpus.screening import (
     DECISIONS,
+    EXCLUDE,
     FULL_TEXT,
+    INCLUDE,
     STAGES,
     TITLE_ABSTRACT,
     current_decisions,
@@ -64,6 +67,7 @@ from ..corpus.screening import (
 from ..fulltext.fetch import MAX_PDF_BYTES
 from ..fulltext.files import resolve_inside
 from ..fulltext.runner import Retriever
+from ..protocol.model import Criteria
 from .forms import form_token, require_token
 from .fulltext_routes import register_fulltext_routes
 from .jobs import JobRunner
@@ -136,6 +140,7 @@ def create_app(
     register_protocol_routes(app, store, count_factory)
     register_search_routes(app, store, jobs or JobRunner(store))
     guard_hosts(app, allowed_hosts)
+    app.add_template_filter(when)
 
     @app.context_processor
     def common() -> Dict[str, Any]:
@@ -196,6 +201,7 @@ def create_app(
             query=query,
             found=found,
             link=_records_link(show, query, found),
+            sources=store.sources_found(),
             page=page,
             pages=pages,
             llm_screened=show == "disagree" or store.llm_screened(),
@@ -252,13 +258,17 @@ def create_app(
             for problem in exc.problems:
                 flash(problem, "error")
             return redirect(url_for("record", id=found["record_id"]))
-        label = f"{STAGE_LABELS[stage]}: {decision.decision}"
+        label = f"{_short_title(found)} ({STAGE_LABELS[stage]}: {decision.decision})"
+        warnings = criterion_warnings(decision, store.protocol.criteria)
         if result.applied:
-            flash(f"Saved ({label}).", "success")
+            flash(f"Saved: {label}.", "success")
         else:
-            flash(f"Already recorded ({label}).", "info")
-        target = _next_target(store, found["record_id"])
-        return redirect(target)
+            flash(f"Already recorded: {label}.", "info")
+        for warning in warnings:
+            flash(warning, "error")
+        if warnings:  # stay, so the slip can be put right at once
+            return redirect(url_for("record", id=found["record_id"]))
+        return redirect(_next_target(store, found["record_id"], stage))
 
     @app.errorhandler(400)
     @app.errorhandler(404)
@@ -282,6 +292,29 @@ def guard_hosts(app: Flask, allowed_hosts: Iterable[str]) -> None:
         """Refuse a request for a host name this server does not answer to."""
         if _hostname(request.host) not in hosts:
             abort(400, "Unknown host: open the review at http://127.0.0.1.")
+
+
+def criterion_warnings(decision: Decision, criteria: Optional[Criteria]) -> List[str]:
+    """What looks like a slip in a decision's criterion (#86).
+
+    An exclusion without a criterion is counted by PRISMA as "(no
+    criterion)"; an exclusion naming an inclusion criterion, or the other
+    way round, is most likely the wrong code. Neither is refused.
+    """
+    code = decision.criterion.strip()
+    include = list(criteria.include) if criteria else []
+    exclude = list(criteria.exclude) if criteria else []
+    if decision.decision == EXCLUDE and not code:
+        hint = f" Decide again with one of {', '.join(exclude)}." if exclude else ""
+        return [
+            "Saved without a criterion: PRISMA counts this exclusion as "
+            f"'(no criterion)'.{hint}"
+        ]
+    if decision.decision == EXCLUDE and code in include:
+        return [f"{code} is an inclusion criterion, but the record was excluded."]
+    if decision.decision == INCLUDE and code in exclude:
+        return [f"{code} is an exclusion criterion, but the record was included."]
+    return []
 
 
 def _records_link(show: str, query: str, found: Found) -> Any:
@@ -327,14 +360,37 @@ def _llm_answers(record: Dict[str, Any], show_llm: bool) -> Dict[str, Any]:
     return answers
 
 
-def _next_target(store: ReviewStore, record_id: str) -> str:
-    """Where to go after a decision: the next record to screen, if asked."""
+def _next_target(store: ReviewStore, record_id: str, stage: str) -> str:
+    """Where to go after a decision: the next record awaiting one, if asked."""
     if request.form.get("then") == "next":
-        following = store.next_to_screen(record_id)
+        following = store.next_to_screen(record_id, stage)
         if following is not None:
             return url_for("record", id=following["record_id"])
-        flash("No records left to screen.", "info")
+        left = "full-text decision" if stage == FULL_TEXT else "record"
+        flash(f"No {left}s left to screen.", "info")
     return url_for("record", id=record_id)
+
+
+def _short_title(record: Dict[str, Any], limit: int = 80) -> str:
+    """The record's title, cut to ``limit`` characters, in quotes; else its id."""
+    title = " ".join(str(record.get("title") or "").split())
+    if not title:
+        return str(record["record_id"])
+    return f"“{title if len(title) <= limit else title[: limit - 1] + '…'}”"
+
+
+def when(value: Any) -> str:
+    """A stored time as ``2026-12-20 14:36 UTC``; text that is not one, as is."""
+    text = str(value or "")
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        return text
+    if "T" not in text and " " not in text:  # a date alone stays a date
+        return text
+    if moment.tzinfo is None:
+        return moment.strftime("%Y-%m-%d %H:%M")
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
 def _int(value: Optional[str], default: int) -> int:

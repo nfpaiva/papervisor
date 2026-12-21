@@ -54,7 +54,7 @@ def register_fulltext_routes(
     @app.route("/fulltext/text")
     def fulltext_text() -> Any:
         """The record's extracted text."""
-        return served("text_path", "text/plain; charset=utf-8")
+        return served("text_path", "text/plain")  # Flask adds charset=utf-8
 
     @app.route("/fulltext/fetch", methods=["POST"])
     def fulltext_fetch() -> Any:
@@ -94,7 +94,8 @@ def _report(outcome: Outcome) -> None:
     """Flash what a full-text attempt gave."""
     if outcome.status == "extracted":
         flash(
-            f"Full text saved and its text extracted ({outcome.pages} pages).",
+            "Full text saved and its text extracted "
+            f"({outcome.pages} page{'' if outcome.pages == 1 else 's'}).",
             "success",
         )
     elif outcome.status == "retrieved":
