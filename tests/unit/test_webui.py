@@ -690,6 +690,73 @@ def test_the_overview_leaves_out_answers_to_earlier_criteria(tmp_path: Path) -> 
     assert "1 answer given against earlier criteria is left out." in overview
 
 
+# --- polish found while following the tutorial (#89) -------------------------
+
+
+def test_the_message_after_a_decision_names_the_record(tmp_path: Path) -> None:
+    """On the next record, the message says which record was decided."""
+    client, _ = app_for(tmp_path, [record(1), record(2)])
+    response = decide(client, "doi:10.1000/1", "include")
+    assert response.headers["Location"].endswith("/record?id=doi:10.1000/2")
+    html = client.get(response.headers["Location"]).get_data(True)
+    assert "Saved: “Paper 1 on call routing” (Title/abstract: include)." in html
+
+
+def test_the_source_filter_lists_only_sources_that_found_records(
+    tmp_path: Path,
+) -> None:
+    """A source of the protocol with no record in the corpus is not offered."""
+    out = tmp_path / "out"
+    write_corpus(out, [record(1)])
+    path = write_protocol(tmp_path)
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["sources"] = ["openalex", "arxiv"]
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    app = create_app(ReviewStore(path, out, "ada"))
+    html = app.test_client().get("/records").get_data(True)
+    assert '<option value="openalex"' in html
+    assert '<option value="arxiv"' not in html
+
+
+def test_decision_times_say_their_time_zone(tmp_path: Path) -> None:
+    """Stored in UTC, and shown with 'UTC'; a bare date stays a date."""
+    from papervisor.webui.app import when
+
+    assert when("2026-12-20T14:36:57.123+00:00") == "2026-12-20 14:36 UTC"
+    assert when("2026-12-20T15:36:57+01:00") == "2026-12-20 14:36 UTC"
+    assert when("2026-01-02") == "2026-01-02" and when(None) == ""
+    client, _ = app_for(tmp_path, [record(1)])
+    decide(client, "doi:10.1000/1", "include", then="")
+    assert re.search(r"\d{4}-\d\d-\d\d \d\d:\d\d UTC", page(client, "doi:10.1000/1"))
+
+
+def test_after_a_full_text_decision_the_next_awaits_one(tmp_path: Path) -> None:
+    """Not the next record with no decision at all, as at title/abstract."""
+    included = {
+        "screen_stage": "title_abstract",
+        "screen_decision": "include",
+        "fulltext_path": "fulltext/x.pdf",
+    }
+    records = [
+        record(1, **included),
+        record(2),  # no decision at all
+        record(3, screen_stage="title_abstract", screen_decision="exclude"),
+        record(4, **{**included, "screen_decision": "borderline"}),
+    ]
+    client, out = app_for(tmp_path, records)
+    (out / "fulltext").mkdir()
+    (out / "fulltext" / "x.pdf").write_bytes(b"%PDF-1.4")
+    assert "then next awaiting a full-text decision" in page(client, "doi:10.1000/1")
+    response = decide(client, "doi:10.1000/1", "include", stage="full_text")
+    assert response.headers["Location"].endswith("/record?id=doi:10.1000/4")
+    response = decide(
+        client, "doi:10.1000/4", "exclude", stage="full_text", criterion="EC1"
+    )
+    assert response.headers["Location"].endswith("/record?id=doi:10.1000/4")
+    html = client.get(response.headers["Location"]).get_data(True)
+    assert "No full-text decisions left to screen." in html
+
+
 def test_an_exclusion_without_a_criterion_is_saved_with_a_warning(
     tmp_path: Path,
 ) -> None:
