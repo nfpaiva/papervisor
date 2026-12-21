@@ -259,6 +259,17 @@ Read the figures as in step 9. The report also says how many answers were flagge
 - **Fewer records, wider margins:** with 55 records, one more disagreement moves kappa visibly. Report the counts with it.
 - **Tables and figures:** text extraction often loses them, so the LLM can miss evidence that is only in a table. The methods paragraph says so; keep that sentence.
 
+## Afterwards: the reference list
+
+Once you have decided at full text, the papers you included can be written as references:
+
+```bash
+papervisor export --protocol $PROTOCOL --out $REVIEW --to $REVIEW/included.bib    # BibTeX
+papervisor export --protocol $PROTOCOL --out $REVIEW --to $REVIEW/included.ris    # Zotero, EndNote, Mendeley
+```
+
+Only your decisions count here: a paper the LLM included and you excluded is not in the file. See [A reference list: BibTeX and RIS](corpus-and-screening.md#a-reference-list-bibtex-and-ris).
+
 ## Where everything is kept
 
 | What | Where in the review folder |
@@ -269,5 +280,6 @@ Read the figures as in step 9. The report also says how many answers were flagge
 | Your decisions and their history | `screen_decision` and `screening_history` in `corpus.jsonl` |
 | What was sent and received, per record | `runs/{timestamp}/responses.jsonl` (a full text is named by its path, not copied) |
 | The agreement report | `reviews/screening_report_{date}.md` |
+| The included papers as references | wherever `papervisor export --to` writes them |
 
 The reference describes every option of `papervisor screen` and `papervisor screen-report`, for [titles and abstracts](llm-screener.md#an-llm-as-second-screener) and for [full texts](llm-screener.md#an-llm-as-second-screener-of-full-texts).
