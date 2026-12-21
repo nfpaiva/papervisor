@@ -688,3 +688,37 @@ def test_the_overview_leaves_out_answers_to_earlier_criteria(tmp_path: Path) -> 
     overview = client.get("/").get_data(True)
     assert "agree on 0 of 1 record (0%" in overview
     assert "1 answer given against earlier criteria is left out." in overview
+
+
+def test_an_exclusion_without_a_criterion_is_saved_with_a_warning(
+    tmp_path: Path,
+) -> None:
+    """Saved, but the page says PRISMA counts it as '(no criterion)' (#86)."""
+    client, out = app_for(tmp_path, [record(1), record(2)], criteria=CRITERIA)
+    response = decide(client, "doi:10.1000/1", "exclude")
+    # It stays on the record, though "then next to screen" is ticked.
+    assert response.headers["Location"].endswith("/record?id=doi:10.1000/1")
+    assert read_corpus(out)["doi:10.1000/1"]["screen_decision"] == "exclude"
+    html = client.get(response.headers["Location"]).get_data(True)
+    assert "Saved without a criterion" in html
+    assert "Decide again with one of EC1, EC2." in html
+    # Named, it saves quietly and moves on.
+    response = decide(client, "doi:10.1000/1", "exclude", criterion="EC1")
+    assert response.headers["Location"].endswith("/record?id=doi:10.1000/2")
+    assert "without a criterion" not in client.get("/").get_data(True)
+
+
+def test_a_criterion_of_the_other_kind_is_flagged(tmp_path: Path) -> None:
+    """An exclusion citing IC1, or an inclusion citing EC2, is pointed out."""
+    client, _ = app_for(tmp_path, [record(1), record(2)], criteria=CRITERIA)
+    response = decide(client, "doi:10.1000/1", "exclude", criterion="IC1")
+    html = client.get(response.headers["Location"]).get_data(True)
+    assert "IC1 is an inclusion criterion, but the record was excluded." in html
+    response = decide(client, "doi:10.1000/2", "include", criterion="EC2")
+    html = client.get(response.headers["Location"]).get_data(True)
+    assert "EC2 is an exclusion criterion, but the record was included." in html
+    # Without criteria in the protocol, the warning has no codes to offer.
+    plain, _ = app_for(tmp_path / "plain", [record(1)])
+    response = decide(plain, "doi:10.1000/1", "exclude", then="")
+    html = plain.get(response.headers["Location"]).get_data(True)
+    assert "Saved without a criterion" in html and "Decide again" not in html
