@@ -204,6 +204,8 @@ Edit the protocol and raise its `version` (for example to `"1.1"`), then search 
 
 Now run the example protocol. It comes with the two Publish or Perish exports it names (`examples/pop/q1.csv` and `q2.csv`), so it can be searched offline.
 
+The output blocks in this section keep the lines that matter here. The commands print more: progress while they run, where they wrote their files, and notes such as a warning that a source matched more loosely than the query reads.
+
 Check the protocol:
 
 ```bash
@@ -216,6 +218,8 @@ OK: protocol 'contact_center_ai' version 1.0 (protocol)
   sources: openalex, semantic_scholar, arxiv, gscholar_pop
   note: language 'en' is not applied by semantic_scholar, arxiv, gscholar_pop
 ```
+
+The code in brackets after the criteria is their version. It changes whenever a code or a sentence does, and every LLM answer records the version it was given.
 
 Search it. `--out` is the review folder: everything about this review is written there, so keep it outside the repository. `--source gscholar_pop` limits the search to the two exports; leave it out to also search OpenAlex, Semantic Scholar and arXiv online.
 
@@ -261,7 +265,16 @@ Open <http://127.0.0.1:5000/>. `--reviewer` is the name stored with each decisio
 
 ![The overview: 27 records, all to screen, and the PRISMA flow](images/tutorial/01-overview.png)
 
-The top bar has the review's title and three links: **Overview**, **Records**, and **To screen**.
+The top bar has the review's title and six links:
+
+- **Overview:** this page.
+- **Records:** every record, with filters and a search box (section 5).
+- **To screen:** the records with no decision yet.
+- **Protocol:** the protocol as a form, to edit it with a preview before anything is written.
+- **Search:** what each query returned, and a button to run the searches, the merge and the seed check from the browser.
+- **Search review:** an LLM's suggestions for the search strategy, to accept or reject one by one.
+
+This tutorial uses the first three. The others are described in the web UI reference: [the protocol page](web-ui.md#the-protocol-page), [the search page](web-ui.md#the-search-page) and [the search review page](web-ui.md#the-search-review-page).
 
 - **Header line:** the protocol and its version, the review folder, and the name your decisions are recorded under.
 - **Cards:** every record, the records with no decision yet (**To screen**), and the records whose current decision is included, excluded or borderline.
@@ -301,7 +314,7 @@ With *then next to screen* unticked, the record stays open and shows the decisio
 
 ![The record after an include at title/abstract](images/tutorial/05-decided.png)
 
-With it ticked, the next record to screen opens, and the message at the top confirms the decision you just made:
+With it ticked, the next record to screen opens, and the message at the top names the record you just decided, and the decision:
 
 ![After a decision, the next record to screen opens](images/tutorial/06-next.png)
 
@@ -350,7 +363,7 @@ The overview counts it all:
 
 Here:
 
-- **Screening (title/abstract):** 2 records excluded, both for `EC2`, 1 borderline, and 23 awaiting a decision.
+- **Screening (title/abstract):** 2 records excluded, both for `EC2`, 1 borderline, and 22 awaiting a decision.
 - **Eligibility (full text):** 3 full texts sought (the 2 includes and the borderline), 1 assessed, 2 awaiting a decision.
 - **Included:** 1 study.
 
