@@ -1,11 +1,12 @@
 """PRISMA 2020 flow counts, computed from corpus.jsonl.
 
-Identification counts the records each search source found (a record
-found by two sources counts for both; found again by a later run, once),
-then the duplicates merged away. Records added by snowballing (#34) are
-counted as found by other methods. Screening follows each record's current
-decision per stage (see :mod:`.screening`): title/abstract, then full text
-for those included or borderline at title/abstract.
+Identification counts the records each search source returned: a record
+counts once for every query of every source that found it (found again by
+a later run of the same query, once), then the duplicates merged away.
+Records added by snowballing (#34) are counted as found by other methods.
+Screening follows each record's current decision per stage (see
+:mod:`.screening`): title/abstract, then full text for those included or
+borderline at title/abstract.
 """
 
 import json
@@ -35,7 +36,10 @@ def compute_prisma(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     snowballed = [r for r in records if not r.get("found_by") and r.get("snowball")]
     per_source: Counter = Counter()
     for record in searched:
-        per_source.update({f.get("source") for f in record["found_by"]})
+        # One per search (source and query) that returned the record; the
+        # same search run again does not count twice.
+        searches = {(f.get("source"), f.get("query_id")) for f in record["found_by"]}
+        per_source.update(source for source, _ in searches)
     identified = sum(per_source.values())
     screened = searched + snowballed
     # A full-text decision implies the record passed title/abstract screening.
