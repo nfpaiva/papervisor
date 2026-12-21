@@ -355,7 +355,8 @@ def _page_text(data: Mapping[str, Any]) -> str:
 def _finish_line(line: Line, data: Mapping[str, Any]) -> None:
     """Set a line from the event that ends its search."""
     if data.get("status") == STATUS_OK:
-        line.state, line.text = DONE, f"done ({data.get('records')} records)"
+        note = f"; {data['note']}" if data.get("note") else ""
+        line.state, line.text = DONE, f"done ({data.get('records')} records{note})"
     else:
         line.state = FAILED
         line.text = f"{data.get('status')}: {data.get('error')}"

@@ -112,6 +112,8 @@ def _print_summary(result: RunResult) -> None:
         line = f"{query.source:<16} {query.query_id:<12} {outcome.records}{total}"
         if outcome.status != STATUS_OK:
             line += f"  [{outcome.status}] {outcome.error}"
+        elif outcome.note:
+            line += f"  ({outcome.note})"
         print(line)
     warnings = result.term_warnings
     if warnings:
