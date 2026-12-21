@@ -289,6 +289,28 @@ def test_cli_search_runs_and_reports(
     assert "written to" in out
 
 
+def test_cli_reports_publish_or_perish_rows_outside_the_years(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """The example's 2011 row is left out, said so, and kept in run.json (#87)."""
+    example = Path(__file__).resolve().parents[2] / "examples" / "protocol.example.yaml"
+    out = tmp_path / "out"
+    argv = ["search", "--protocol", str(example), "--out", str(out)]
+    code = run_cli(monkeypatch, *argv, "--source", "gscholar_pop")
+    printed = capsys.readouterr().out
+    assert code == 0
+    assert (
+        "gscholar_pop     q1           17 of 18  "
+        "(1 row outside the protocol's years 2015-2025 left out)" in printed
+    )
+    [run_dir] = (out / "runs").iterdir()
+    first = json.loads((run_dir / "run.json").read_text())["queries"][0]
+    assert first["records"] == 17 and first["requests"][0]["outside_years"] == 1
+    assert first["note"] == "1 row outside the protocol's years 2015-2025 left out"
+    kept = read_jsonl(run_dir / "gscholar_pop" / "q1" / "records.jsonl")
+    assert all(2015 <= r["year"] <= 2025 for r in kept)
+
+
 def test_cli_requires_out(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """There is no default output directory inside the repository."""
     protocol_path = write_protocol(tmp_path)

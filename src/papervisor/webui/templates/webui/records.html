@@ -19,8 +19,8 @@
     </select>
     <select name="found_source" title="Found on source">
       <option value="">Any source</option>
-      {% for source in protocol.sources %}<option value="{{ source }}" {{ "selected" if source == found.source }}>{{ source }}</option>{% endfor %}
-      {% if found.source and found.source not in protocol.sources %}<option value="{{ found.source }}" selected>{{ found.source }}</option>{% endif %}
+      {% for source in sources %}<option value="{{ source }}" {{ "selected" if source == found.source }}>{{ source }}</option>{% endfor %}
+      {% if found.source and found.source not in sources %}<option value="{{ found.source }}" selected>{{ found.source }}</option>{% endif %}
     </select>
     <input type="search" name="q" value="{{ query }}" placeholder="Title, author, venue or id" size="32">
     <button type="submit">Search</button>

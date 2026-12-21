@@ -21,7 +21,15 @@ from ..corpus.decisions import (
     write_import,
 )
 from ..corpus.prisma import compute_prisma, write_prisma
-from ..corpus.screening import FULL_TEXT, STAGES, current_decisions, furthest
+from ..corpus.screening import (
+    BORDERLINE,
+    FULL_TEXT,
+    INCLUDE,
+    STAGES,
+    TITLE_ABSTRACT,
+    current_decisions,
+    furthest,
+)
 from ..dedupe.corpus import CORPUS_JSONL, corpus_lock, read_jsonl
 from ..fulltext.files import resolve_inside
 from ..llmscreen.agreement import (
@@ -205,15 +213,34 @@ class ReviewStore:
             if _shown(record, show) and _matches(record, words) and found.by(record)
         ]
 
-    def next_to_screen(self, after: str) -> Optional[Dict[str, Any]]:
-        """The first record without a decision after ``after``, wrapping round."""
+    def next_to_screen(
+        self, after: str, stage: str = TITLE_ABSTRACT
+    ) -> Optional[Dict[str, Any]]:
+        """The first record awaiting a decision at ``stage`` after ``after``.
+
+        At title/abstract, a record with no decision; at full text, one
+        included or borderline at title/abstract with no full-text decision
+        yet. The search wraps round to the start of the corpus.
+        """
         snapshot = self.snapshot()
         records = snapshot.records
         start = snapshot.index.get(after, -1) + 1
+        awaits = _awaits_full_text if stage == FULL_TEXT else _awaits_screening
         for record in records[start:] + records[:start]:
-            if record["record_id"] != after and _shown(record, "to_screen"):
+            if record["record_id"] != after and awaits(record):
                 return record
         return None
+
+    def sources_found(self) -> List[str]:
+        """The sources that found a record in the corpus: the protocol's first."""
+        found = {
+            str(entry["source"])
+            for record in self.records()
+            for entry in record.get("found_by") or []
+            if isinstance(entry, dict) and entry.get("source")
+        }
+        listed = [source for source in self.protocol.sources if source in found]
+        return listed + sorted(found - set(listed))
 
     def decide(self, decision: Decision) -> ImportResult:
         """Record a person's decision; raise DecisionsError if it is invalid.
@@ -273,6 +300,18 @@ def _shown(record: Dict[str, Any], show: str) -> bool:
     if show == "to_screen":
         return current is None
     return current is not None and current.get("decision") == show
+
+
+def _awaits_screening(record: Dict[str, Any]) -> bool:
+    """Whether a record has no decision yet, at any stage."""
+    return _shown(record, "to_screen")
+
+
+def _awaits_full_text(record: Dict[str, Any]) -> bool:
+    """Whether a record passed title/abstract and has no full-text decision."""
+    decisions = current_decisions(record)
+    passed = decisions.get(TITLE_ABSTRACT, {}).get("decision") in (INCLUDE, BORDERLINE)
+    return passed and FULL_TEXT not in decisions
 
 
 def _matches(record: Dict[str, Any], words: List[str]) -> bool:

@@ -364,3 +364,13 @@ def test_records_filter_by_query_and_source(tmp_path: Path) -> None:
     assert 'href="/records?show=include&amp;found_query=q1&amp;only=1"' in html
     assert '<option value="q1" selected>q1</option>' in html
     assert ">Search</a>" in html
+
+
+def test_a_search_note_shows_on_its_line() -> None:
+    """Rows left out for their year are said on the page too (#87)."""
+    from papervisor.webui.jobs import Line, _finish_line
+
+    line = Line("gscholar_pop", "q1")
+    note = "1 row outside the protocol's years 2015-2025 left out"
+    _finish_line(line, {"status": "ok", "records": 17, "note": note})
+    assert line.text == f"done (17 records; {note})"

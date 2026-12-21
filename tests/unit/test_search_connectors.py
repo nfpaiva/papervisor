@@ -326,6 +326,26 @@ def test_publish_or_perish_reads_the_export() -> None:
     assert all(r.abstract != "nan" for r in page.records)
 
 
+def test_publish_or_perish_leaves_out_rows_outside_the_years(tmp_path: Path) -> None:
+    """The protocol's years apply to an export; an undated row is kept (#87)."""
+    (tmp_path / "pop.csv").write_text(
+        "Title,Year\nOld,2011\nIn range,2018\nUndated,\nNew,2026\n",
+        encoding="utf-8",
+    )
+    ctx = context(protocol_dir=tmp_path, pop_csv="pop.csv")
+    query = source_query("gscholar_pop", year_from=2015, year_to=2025)
+    page = next(PublishOrPerishConnector().search(query, ctx))
+    assert [r.title for r in page.records] == ["In range", "Undated"]
+    assert page.total_available == 4 and page.request["outside_years"] == 2
+    assert page.note == "2 rows outside the protocol's years 2015-2025 left out"
+    open_ended = source_query("gscholar_pop", year_from=2015)
+    page = next(PublishOrPerishConnector().search(open_ended, ctx))
+    assert [r.title for r in page.records] == ["In range", "Undated", "New"]
+    assert page.note == "1 row outside the protocol's years 2015- left out"
+    page = next(PublishOrPerishConnector().search(source_query("gscholar_pop"), ctx))
+    assert len(page.records) == 4 and page.note is None
+
+
 def test_publish_or_perish_export_without_title_column(tmp_path: Path) -> None:
     """A CSV that is not a Publish or Perish export fails the query."""
     (tmp_path / "notes.csv").write_text("Notes\nexample\n", encoding="utf-8")
