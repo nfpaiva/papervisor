@@ -62,7 +62,7 @@ Columns use the corpus field names:
 A record's `screen_*` fields show its latest decision at the furthest stage reached, with `screen_stage` saying which.
 
 `prisma.json` is recomputed by `dedupe`, `import-decisions`, `prisma` and `export`. It counts:
-- **Identification:** records per source, duplicates removed, records added by snowballing.
+- **Identification:** the records each source returned (a record counts once for every query that found it), the duplicates removed, and the records added by snowballing.
 - **Screening:** title/abstract screening, with exclusions per criterion, borderline records, and records awaiting a decision.
 - **Eligibility:** full texts sought, not retrieved and assessed, with exclusions per criterion.
 - **Included:** studies included.
