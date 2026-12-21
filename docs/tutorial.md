@@ -1,12 +1,13 @@
 # Tutorial: screen a review in the browser
 
-This tutorial walks through a small review from the first command to the PRISMA counts. You will:
+This tutorial walks through a small review from the first command to the PRISMA counts and the list of included papers. You will:
 
 1. build a review from the example protocol in this repository;
 2. open it in papervisor's web UI;
 3. screen records at title/abstract;
 4. add a full text and decide on it;
-5. follow your progress in the PRISMA flow.
+5. follow your progress in the PRISMA flow;
+6. export the papers you included, for a reference manager or a LaTeX bibliography.
 
 Everything runs on your computer, and the example needs no internet access. It takes about 15 minutes.
 
@@ -23,7 +24,7 @@ flowchart TD
     D --> TA["4 Screen titles and abstracts · you<br/>browser, or<br/>papervisor import-decisions"]
     TA -->|included or borderline| F["5 Get full texts · automatic<br/>papervisor fulltext;<br/>you give a link or file if none is found"]
     F --> FT["6 Screen full texts · you<br/>browser, or<br/>papervisor import-decisions"]
-    FT -->|included| R["8 Report · automatic<br/>PRISMA counts, corpus.csv"]
+    FT -->|included| R["8 Report · automatic<br/>PRISMA counts, corpus.csv,<br/>included papers as BibTeX or RIS"]
     FT -->|included| SB["7 Snowball · automatic<br/>papervisor snowball, then dedupe"]
     SB -->|new records| TA
     TA -.->|excluded| R
@@ -44,8 +45,8 @@ Green steps are yours; blue steps are papervisor's.
 | 4 Screen titles and abstracts | **You** | You include, exclude or mark borderline, with a criterion | browser, or `papervisor import-decisions` | the decision and its history, in `corpus.jsonl` | [3](#3-open-the-review-in-the-browser) to [7](#7-decide-at-titleabstract) |
 | 5 Get full texts | Automatic, then **you** | papervisor tries open-access links, arXiv and DOI lookups, and extracts the text; when it finds nothing, you give a link or upload the file | `papervisor fulltext`, or the record page | `fulltext/`: each PDF and its extracted text | [8](#8-add-the-full-text) |
 | 6 Screen full texts | **You** | You decide again, on the full text | browser, or `papervisor import-decisions` | the full-text decision, in `corpus.jsonl` | [9](#9-decide-at-full-text) |
-| 7 Snowball | Automatic | papervisor collects the references and citations of the included papers (at either stage) and of the protocol's seeds; you decide when to run it | `papervisor snowball`, then `papervisor dedupe` | new records, which go back to step 4 | [11](#11-beyond-the-browser) |
-| 8 Report | Automatic | papervisor counts the records at each PRISMA 2020 stage from the decisions | the browser's overview, `papervisor prisma`, `corpus.csv` | `prisma.json`, recomputed after every decision | [10](#10-follow-your-progress) |
+| 7 Snowball | Automatic | papervisor collects the references and citations of the included papers (at either stage) and of the protocol's seeds; you decide when to run it | `papervisor snowball`, then `papervisor dedupe` | new records, which go back to step 4 | [11](#12-beyond-the-browser) |
+| 8 Report | Automatic | papervisor counts the records at each PRISMA 2020 stage from the decisions | the browser's overview, `papervisor prisma`, `corpus.csv`, `papervisor export` | `prisma.json`, recomputed after every decision; a reference list when you export one | [10](#10-follow-your-progress), [11](#11-export-the-included-papers) |
 
 - **Searching again:** after you change the protocol or add an export, rerun steps 2 and 3. New records join the corpus with no decision, and every record already in it keeps its `record_id` and its decisions.
 - **A common place to stop:** when snowballing finds no new records worth screening. The PRISMA counts then describe the whole review.
@@ -211,7 +212,9 @@ papervisor protocol validate --protocol examples/protocol.example.yaml
 
 ```text
 OK: protocol 'contact_center_ai' version 1.0 (protocol)
-  2 queries x 4 sources = 8 searches; 3 seeds
+  2 queries x 4 sources = 8 searches; 3 seeds; 2 research questions; criteria 2 include, 3 exclude (c-618c2867)
+  sources: openalex, semantic_scholar, arxiv, gscholar_pop
+  note: language 'en' is not applied by semantic_scholar, arxiv, gscholar_pop
 ```
 
 Search it. `--out` is the review folder: everything about this review is written there, so keep it outside the repository. `--source gscholar_pop` limits the search to the two exports; leave it out to also search OpenAlex, Semantic Scholar and arXiv online.
@@ -219,6 +222,8 @@ Search it. `--out` is the review folder: everything about this review is written
 ```bash
 papervisor search --protocol examples/protocol.example.yaml --out ~/reviews/contact_center --source gscholar_pop
 ```
+
+The output ends with what each query returned:
 
 ```text
 gscholar_pop     q1           17 of 18  (1 row outside the protocol's years 2015-2025 left out)
@@ -230,6 +235,8 @@ Merge the results into one corpus. The two queries found some of the same papers
 ```bash
 papervisor dedupe --protocol examples/protocol.example.yaml --out ~/reviews/contact_center
 ```
+
+Among its output:
 
 ```text
 Read 33 records from 1 run(s); merged 6 duplicates.
@@ -317,7 +324,7 @@ papervisor keeps the PDF in the review folder (`fulltext/`), extracts its text, 
 
 ![The record with its full text uploaded](images/tutorial/07-fulltext.png)
 
-To get the full texts of many records at once, run `papervisor fulltext` (see [Beyond the browser](#11-beyond-the-browser)). It fetches every record included or borderline at title/abstract.
+To get the full texts of many records at once, run `papervisor fulltext` (see [Beyond the browser](#12-beyond-the-browser)). It fetches every record included or borderline at title/abstract.
 
 ## 9. Decide at full text
 
@@ -345,7 +352,43 @@ Here:
 - **Eligibility (full text):** 3 full texts sought (the 2 includes and the borderline), 1 assessed, 2 awaiting a decision.
 - **Included:** 1 study.
 
-## 11. Beyond the browser
+## 11. Export the included papers
+
+When you write up the review, you need the papers you included as references. In another terminal, with the environment active (the server can stay up), run:
+
+```bash
+papervisor export --protocol examples/protocol.example.yaml --out ~/reviews/contact_center --to ~/reviews/contact_center/included.bib
+```
+
+```text
+Exported 28 records: corpus.csv, prisma.json
+Wrote 1 records included at full text: /home/you/reviews/contact_center/included.bib
+```
+
+The file holds one BibTeX entry per paper included at full text. If the paper you included is the one below, it reads (the abstract is shortened here):
+
+```bibtex
+@article{li2018predicting,
+  title = {Predicting call center performance with machine learning},
+  author = {S Li and Q Wang and G Koole},
+  year = {2018},
+  journal = {INFORMS International Conference on Service Science},
+  doi = {10.1007/978-3-030-04726-9_19},
+  url = {https://link.springer.com/chapter/10.1007/978-3-030-04726-9_19},
+  abstract = {This paper presents a machine learning approach to ...},
+}
+```
+
+- **For a reference manager:** end the file name in `.ris` instead of `.bib`, and import the file into Zotero, EndNote or Mendeley.
+- **Which papers:** those included at full text. Add `--set passed-title-abstract` for every paper included or borderline at title/abstract, or `--set all` for the whole corpus.
+- **Nothing included at full text yet:** the file is written empty, and the command says "No record is included at full text yet".
+- **Only what the record holds:** a field the sources did not give, such as a DOI, is left out. Volume and pages are never written.
+- **Entry type:** a paper with a venue is written as `@article`, as this conference paper is. Correct such entries in your reference manager.
+- **The key:** `li2018predicting` is the first author's last name, the year and the first word of the title. A paper keeps its key every time you export, so the citations in your manuscript keep working.
+
+See [A reference list: BibTeX and RIS](corpus-and-screening.md#a-reference-list-bibtex-and-ris) for the details.
+
+## 12. Beyond the browser
 
 The browser and the commands work on the same files, `corpus.jsonl` and `prisma.json`, so you can mix them. A command run while the server is up shows in the browser on the next page you open; reload a page that was already open to see it. The reference pages listed in the [README](../README.md#commands) describe each command in full.
 
@@ -354,6 +397,7 @@ The browser and the commands work on the same files, `corpus.jsonl` and `prisma.
 | Fetch the full texts of every record included or borderline | `papervisor fulltext --protocol ... --out ...` |
 | Find the references and citations of the included records | `papervisor snowball --protocol ... --out ...`, then `papervisor dedupe ...` |
 | Open the records in a spreadsheet | `corpus.csv` in the review folder (`papervisor export` rewrites it) |
+| Export the included papers as BibTeX or RIS | `papervisor export --protocol ... --out ... --to included.bib` (see [step 11](#11-export-the-included-papers)) |
 | Import decisions made elsewhere (a spreadsheet, a script, a colleague) | `papervisor import-decisions --protocol ... --out ... decisions.csv` |
 | Print the PRISMA counts | `papervisor prisma --protocol ... --out ...` |
 
