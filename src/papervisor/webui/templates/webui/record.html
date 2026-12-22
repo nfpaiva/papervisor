@@ -1,4 +1,6 @@
 {% extends "webui/base.html" %}
+{# Who made a decision; an import may name no one. #}
+{% macro by(entry) %}{{ entry.screened_by or "unknown" }}{% if entry.human_override %} (person){% endif %}{% endmacro %}
 {% block title %}{{ record.title or record.record_id }}{% endblock %}
 {% block content %}
 <p class="muted"><a href="{{ url_for('records') }}">← Records</a>
@@ -66,7 +68,7 @@
     {% set current = decisions.get(stage) %}
     {% if current %}
       <span class="badge {{ current.decision }}">{{ current.decision }}</span>
-      <span class="muted">{% if current.criterion %}{{ current.criterion }} · {% endif %}{{ current.screened_by or "unknown" }}{% if current.human_override %} (person){% endif %}{% if current.at %} · {{ current.at | when }}{% endif %}</span>
+      <span class="muted">{% if current.criterion %}{{ current.criterion }} · {% endif %}{{ by(current) }}{% if current.at %} · {{ current.at | when }}{% endif %}</span>
       {% if current.reason %}<div class="muted">{{ current.reason }}</div>{% endif %}
     {% else %}
       <span class="muted">no decision yet</span>
@@ -142,7 +144,7 @@
       <td>{{ stage_labels.get(entry.stage, entry.stage) }}</td>
       <td><span class="badge {{ entry.decision }}">{{ entry.decision }}</span>{% if entry.reason %}<div class="muted">{{ entry.reason }}</div>{% endif %}</td>
       <td>{{ entry.criterion or "" }}</td>
-      <td>{{ entry.screened_by or "" }}{% if entry.human_override %} (person){% endif %}</td>
+      <td>{{ by(entry) }}</td>
       <td>{{ entry.source or "" }}</td>
     </tr>
   {% endfor %}
