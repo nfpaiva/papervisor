@@ -34,10 +34,21 @@ itself is decided by dedupe's rules (see :mod:`.identity`).
 
 import json
 import os
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Mapping,
+    Optional,
+    Tuple,
+)
 
 from .. import __version__
 from ..protocol.model import Protocol
@@ -229,22 +240,59 @@ def run_snowball(
     started = now or datetime.now(timezone.utc)
     metadata = run_metadata(protocol, protocol_path)["protocol"]
     run_id, run_dir = new_run_dir(Path(out_dir), started)
+    sources = {name: source_for(name) for name in settings.sources}
     snowball = _Snowball(
         run_dir,
-        {name: source_for(name) for name in settings.sources},
+        sources,
         settings,
         SearchContext(env=dict(os.environ if env is None else env)),
         corpus,
         progress or (lambda message: None),
     )
     starts = plan_seeds(protocol, corpus)
-    snowball.run(starts)
+    with _reporting_retries(sources, progress):
+        snowball.run(starts)
     written = snowball.write_records()
     result = SnowballResult(
         run_id, run_dir, snowball.starts, snowball.expansions, written
     )
     _write_run_json(result, started, metadata, settings)
     return result
+
+
+@contextmanager
+def _reporting_retries(
+    sources: Mapping[str, CitationSource], progress: Optional[Progress]
+) -> Iterator[None]:
+    """Send each source's HTTP retries to ``progress`` while the run lasts.
+
+    A client waiting out HTTP 429s would otherwise say nothing for minutes.
+    Each client gets back the hook it had afterwards, also on Ctrl-C; a
+    source without an HTTP client has nothing to report.
+    """
+    hooked: List[Tuple[Any, Any]] = []
+    try:
+        for name, source in sources.items():
+            client = getattr(source, "client", None)
+            if progress is None or client is None or not hasattr(client, "on_retry"):
+                continue
+            hooked.append((client, client.on_retry))
+            client.on_retry = _retry_reporter(name, progress)
+        yield
+    finally:
+        while hooked:
+            client, previous = hooked.pop()
+            client.on_retry = previous
+
+
+def _retry_reporter(name: str, progress: Progress) -> Callable[[str, float], None]:
+    """Report one source's retries as ``papervisor search`` does."""
+
+    def retrying(problem: str, wait: float) -> None:
+        """Say what failed and how long the client waits."""
+        progress(f"  {name}: {problem}, retrying in {wait:.0f} s")
+
+    return retrying
 
 
 @dataclass

@@ -98,6 +98,11 @@ class OpenAlexCitations:
         """Use ``client`` for HTTP; by default at most 5 requests a second."""
         self.connector = OpenAlexConnector(client)
 
+    @property
+    def client(self) -> PoliteClient:
+        """The HTTP client, shared with the search connector."""
+        return self.connector.client
+
     def lookup(self, work: Work, context: SearchContext) -> Lookup:
         """Find the work by DOI, else by exact title."""
         result = Lookup(record=None)
