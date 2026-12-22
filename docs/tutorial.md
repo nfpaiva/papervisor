@@ -343,7 +343,7 @@ To get the full texts of many records at once, run `papervisor fulltext` (see [B
 
 ## 9. Decide at full text
 
-With the PDF in place, the **Full text** form opens. It works like the title/abstract one, except that its tick box, *then next awaiting a full-text decision*, opens the next record included or borderline at title/abstract that has no full-text decision yet:
+With the PDF in place, the **Full text** form opens. It works like the title/abstract one, except that its tick box, *then next awaiting a full-text decision*, opens the next record included or borderline at title/abstract that has its full text and no full-text decision yet. Records still waiting for their full text are skipped. In the example, unless you uploaded the stand-in PDF to other records too, no other record has its full text yet, so the page stays on this record and says how many records still need theirs:
 
 ![The record included at full text, with both decisions in its history](images/tutorial/08-fulltext-decided.png)
 
