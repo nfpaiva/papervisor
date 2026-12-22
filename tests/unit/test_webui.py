@@ -775,6 +775,30 @@ def test_after_a_full_text_decision_the_next_awaits_one(tmp_path: Path) -> None:
     assert "No full-text decisions left to screen." in html
 
 
+def test_the_next_full_text_decision_needs_the_full_text(tmp_path: Path) -> None:
+    """Records still waiting for their PDF are skipped, and counted (#100)."""
+    included = {"screen_stage": "title_abstract", "screen_decision": "include"}
+    records = [
+        record(1, **included, fulltext_path="fulltext/1.pdf"),
+        record(2, **included),  # no PDF yet
+        record(3, **included, fulltext_path="fulltext/gone.pdf"),  # not on disk
+        record(4, **included, fulltext_path="fulltext/4.pdf"),
+    ]
+    client, out = app_for(tmp_path, records)
+    (out / "fulltext").mkdir()
+    for n in (1, 4):
+        (out / "fulltext" / f"{n}.pdf").write_bytes(b"%PDF-1.4")
+    response = decide(client, "doi:10.1000/1", "include", stage="full_text")
+    assert response.headers["Location"].endswith("/record?id=doi:10.1000/4")
+    response = decide(client, "doi:10.1000/4", "include", stage="full_text")
+    assert response.headers["Location"].endswith("/record?id=doi:10.1000/4")
+    html = client.get(response.headers["Location"]).get_data(True)
+    assert (
+        "No full-text decisions left to screen; 2 records still need their full text."
+        in html
+    )
+
+
 def test_an_exclusion_without_a_criterion_is_saved_with_a_warning(
     tmp_path: Path,
 ) -> None:

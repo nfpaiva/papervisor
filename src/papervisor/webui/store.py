@@ -220,16 +220,29 @@ class ReviewStore:
 
         At title/abstract, a record with no decision; at full text, one
         included or borderline at title/abstract with no full-text decision
-        yet. The search wraps round to the start of the corpus.
+        yet, whose full text is there to decide on. The search wraps round to
+        the start of the corpus.
         """
         snapshot = self.snapshot()
         records = snapshot.records
         start = snapshot.index.get(after, -1) + 1
-        awaits = _awaits_full_text if stage == FULL_TEXT else _awaits_screening
         for record in records[start:] + records[:start]:
-            if record["record_id"] != after and awaits(record):
+            if record["record_id"] != after and self._awaits(record, stage):
                 return record
         return None
+
+    def _awaits(self, record: Dict[str, Any], stage: str) -> bool:
+        """Whether ``record`` awaits a decision that can be made at ``stage``."""
+        if stage != FULL_TEXT:
+            return _awaits_screening(record)
+        return _awaits_full_text(record) and has_pdf(record, self.out_dir)
+
+    def waiting_for_full_text(self) -> int:
+        """Records awaiting a full-text decision whose full text is not there."""
+        return sum(
+            _awaits_full_text(record) and not has_pdf(record, self.out_dir)
+            for record in self.records()
+        )
 
     def sources_found(self) -> List[str]:
         """The sources that found a record in the corpus: the protocol's first."""
@@ -273,12 +286,17 @@ def stages_open(record: Dict[str, Any], out_dir: Path) -> List[str]:
     The PDF must be in the review's full-text folder, not only named in the
     corpus: a path to a file since removed opens nothing.
     """
-    has_pdf = resolve_inside(out_dir, record.get("fulltext_path")) is not None
+    pdf = has_pdf(record, out_dir)
     return [
         stage
         for stage in STAGES
-        if stage != FULL_TEXT or has_pdf or FULL_TEXT in current_decisions(record)
+        if stage != FULL_TEXT or pdf or FULL_TEXT in current_decisions(record)
     ]
+
+
+def has_pdf(record: Dict[str, Any], out_dir: Path) -> bool:
+    """Whether the record's PDF is in the review's full-text folder."""
+    return resolve_inside(out_dir, record.get("fulltext_path")) is not None
 
 
 def current_decision(record: Dict[str, Any]) -> Optional[Dict[str, Any]]:

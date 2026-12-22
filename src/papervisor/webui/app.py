@@ -366,9 +366,19 @@ def _next_target(store: ReviewStore, record_id: str, stage: str) -> str:
         following = store.next_to_screen(record_id, stage)
         if following is not None:
             return url_for("record", id=following["record_id"])
-        left = "full-text decision" if stage == FULL_TEXT else "record"
-        flash(f"No {left}s left to screen.", "info")
+        flash(_none_left(store, stage), "info")
     return url_for("record", id=record_id)
+
+
+def _none_left(store: ReviewStore, stage: str) -> str:
+    """Say nothing is left to decide at ``stage``, and what still waits."""
+    if stage != FULL_TEXT:
+        return "No records left to screen."
+    waiting = store.waiting_for_full_text()
+    if not waiting:
+        return "No full-text decisions left to screen."
+    needs = "record still needs its" if waiting == 1 else "records still need their"
+    return f"No full-text decisions left to screen; {waiting} {needs} full text."
 
 
 def _short_title(record: Dict[str, Any], limit: int = 80) -> str:
