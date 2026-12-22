@@ -11,7 +11,7 @@ import yaml
 from flask.testing import FlaskClient
 
 from papervisor.cli import main
-from papervisor.corpus.decisions import Defaults, import_decisions
+from papervisor.corpus.decisions import Defaults, import_decisions, write_import
 from papervisor.dedupe.corpus import LOCK_FILE, corpus_lock
 from papervisor.webui import ReviewStore, create_app
 
@@ -203,6 +203,24 @@ def test_a_web_decision_is_protected_from_tools(tmp_path: Path) -> None:
     tool.write_text("record_id,screen_decision\ndoi:10.1000/1,exclude\n")
     result = import_decisions(out, tool, Defaults(screened_by="model:x"))
     assert result.protected == ["doi:10.1000/1 (title_abstract)"]
+
+
+def test_a_decision_imported_without_a_name_reads_the_same_twice(
+    tmp_path: Path,
+) -> None:
+    """The Decision line and the History row both say "unknown (person)" (#99)."""
+    client, out = app_for(tmp_path, [record(1)])
+    imported = tmp_path / "decisions.csv"
+    imported.write_text(
+        "record_id,screen_stage,screen_decision,screen_criterion,human_override\n"
+        "doi:10.1000/1,title_abstract,exclude,EC2,true\n",
+        encoding="utf-8",
+    )
+    write_import(out, import_decisions(out, imported, Defaults()))
+    assert read_corpus(out)["doi:10.1000/1"].get("screened_by") is None
+    html = client.get("/record?id=doi:10.1000/1").get_data(True)
+    assert html.count("unknown (person)") == 2
+    assert "<td> (person)</td>" not in html
 
 
 def test_bad_posts_change_nothing(tmp_path: Path) -> None:
