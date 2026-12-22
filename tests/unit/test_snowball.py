@@ -3,7 +3,7 @@
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 import pytest
 import yaml
@@ -285,8 +285,9 @@ def write_corpus(out: Path, records: List[Dict[str, Any]]) -> None:
 def snowball(
     tmp_path: Path,
     corpus: List[Dict[str, Any]],
-    sources: Dict[str, FakeSource],
+    sources: Dict[str, Any],
     seeds: Optional[List[Any]] = None,
+    progress: Optional[Callable[[str], None]] = None,
     **settings: Any,
 ) -> Any:
     """Run a snowball into tmp_path/out over fake sources."""
@@ -302,6 +303,7 @@ def snowball(
         lambda name: sources[name],
         env={},
         now=NOW,
+        progress=progress,
     )
 
 
@@ -429,6 +431,45 @@ def test_a_failed_expansion_is_recorded_and_the_run_goes_on(tmp_path: Path) -> N
     assert [e.status for e in result.expansions] == ["error", "ok"]
     assert "HTTP 500" in (result.failed[0].error or "")
     assert set(written(result)) == {"W7"}
+
+
+def test_retries_are_reported_while_the_client_waits(tmp_path: Path) -> None:
+    """An HTTP 429 says how long the wait is, as search does (#97)."""
+    http, _ = client(({"message": "Too Many Requests"}, 429), ({"data": []}, 200))
+    s2 = SemanticScholarCitations(http)
+    http.on_retry = earlier = lambda problem, wait: None
+    corpus = [corpus_record(1, "include", source_ids={"semantic_scholar": "p1"})]
+    lines: List[str] = []
+    result = snowball(
+        tmp_path,
+        corpus,
+        {"semantic_scholar": s2},
+        directions=[BACKWARD],
+        progress=lines.append,
+    )
+    assert lines == [
+        "backward Paper number 1 on routing on semantic_scholar",
+        "  semantic_scholar: HTTP 429, retrying in 2 s",
+    ]
+    assert [e.status for e in result.expansions] == ["ok"]
+    assert http.on_retry is earlier  # the hook lasts only for the run
+
+
+def test_openalex_retries_are_reported_too(tmp_path: Path) -> None:
+    """OpenAlex's client is its search connector's."""
+    http, _ = client(({}, 503), oa_page(oa_work(2)))
+    oa = OpenAlexCitations(http)
+    assert oa.client is http
+    lines: List[str] = []
+    snowball(
+        tmp_path,
+        [corpus_record(1, "include")],
+        {"openalex": oa},
+        directions=[FORWARD],
+        progress=lines.append,
+    )
+    assert "  openalex: HTTP 503, retrying in 2 s" in lines
+    assert http.on_retry is None
 
 
 def test_snowballed_records_go_through_dedupe_and_prisma(tmp_path: Path) -> None:

@@ -111,6 +111,13 @@ Each run is a `runs/{timestamp}/` folder like a search run: the raw responses, `
 - **Lookups:** a seed without the source's id is found by DOI, then arXiv id (Semantic Scholar), then exact title.
 - **Withheld lists:** Semantic Scholar has no reference lists for some publishers. Such an expansion is noted in the summary and in `run.json`; OpenAlex usually has the list.
 - **Errors:** as with `search`, a failed lookup or expansion is recorded, the run carries on, and the command exits with status 1.
+- **Progress:** the run prints a line to stderr for each lookup and expansion, and, as `search` does, one for every request retried after HTTP 429, a server error or a timeout, with the wait. Without `SEMANTIC_SCHOLAR_API_KEY`, Semantic Scholar often throttles requests: a request can take a few minutes of retries before it succeeds or gives up.
+
+```text
+forward  10.1007/978-3-030-04726-9_19 on semantic_scholar
+  semantic_scholar: HTTP 429, retrying in 5 s
+  semantic_scholar: HTTP 429, retrying in 10 s
+```
 
 ## Full texts
 
