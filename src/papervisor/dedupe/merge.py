@@ -28,7 +28,13 @@ METADATA_FIELDS = (
     "cited_by_count",
     "is_preprint",
 )
-SOURCE_PRIORITY = ("openalex", "semantic_scholar", "arxiv", "gscholar_pop")
+SOURCE_PRIORITY = (
+    "openalex",
+    "semantic_scholar",
+    "arxiv",
+    "gscholar_pop",
+    "gscholar_serpapi",
+)
 FIELD_ORDER = (
     "record_id",
     "aliases",

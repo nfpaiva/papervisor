@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from flask import Flask, flash, redirect, render_template, request, url_for
 
+from ..protocol.model import PAID_SOURCES
 from ..protocol.validation import ProtocolError
 from ..search.http import SECRET_ENV
 from ..searchstatus import search_status
@@ -45,6 +46,7 @@ def register_search_routes(app: Flask, store: ReviewStore, jobs: JobRunner) -> N
             status=search_status(store.protocol, store.out_dir, records),
             job=jobs.job,
             keys=keys_set(os.environ),
+            paid=PAID_SOURCES,
             seed_check=_seed_check(store),
             out_dir=store.out_dir,
             protocol_path=store.protocol_path,

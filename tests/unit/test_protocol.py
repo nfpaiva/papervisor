@@ -157,6 +157,19 @@ def test_all_errors_are_reported_together() -> None:
         ({"year_to": True}, "year_to: must be a year"),
         ({"language": "English"}, "language: must be a two-letter"),
         ({"max_results_per_query": 0}, "max_results_per_query: must be a whole"),
+        (
+            {"max_results_per_source": {"scholar": 5}},
+            "max_results_per_source.scholar: unknown source",
+        ),
+        (
+            {"max_results_per_source": {"arxiv": 0}},
+            "max_results_per_source.arxiv: must be a whole",
+        ),
+        (
+            {"max_results_per_source": {"arxiv": None}},
+            "max_results_per_source.arxiv: must be a whole",
+        ),
+        ({"max_results_per_source": 5}, "max_results_per_source: must map a source"),
         ({"seeds": "10.1/x"}, "seeds: must be a list"),
         ({"blocks": ["setting"]}, "blocks: must map each block name"),
     ],
@@ -686,3 +699,24 @@ def test_pop_csv_is_kept_and_legacy_results_file_maps_to_it() -> None:
     assert protocol.queries["q1"].pop_csv == "exports/q1.csv"
     legacy = load_protocol(DEMO_LEGACY)
     assert legacy.queries["q1"].pop_csv == "results/q1.csv"
+
+
+def test_a_source_cap_limits_that_source_only() -> None:
+    """A source takes the lower of its cap and the query's own limit."""
+    queries = {
+        "q1": {"blocks": ["setting", "method"]},
+        "q2": {"blocks": ["setting"], "max_results": 50},
+    }
+    data = minimal(
+        queries=queries,
+        max_results_per_query=400,
+        max_results_per_source={"arxiv": 200},
+    )
+    protocol = parse_protocol(data)
+    assert protocol.max_results_per_source == {"arxiv": 200}
+    found = {
+        (q.query_id, q.source): q.max_results for q in build_source_queries(protocol)
+    }
+    assert found[("q1", "arxiv")] == 200 and found[("q1", "openalex")] == 400
+    assert found[("q2", "arxiv")] == 50 and found[("q2", "openalex")] == 50
+    assert parse_protocol(minimal()).max_results_per_source == {}

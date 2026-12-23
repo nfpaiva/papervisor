@@ -31,10 +31,13 @@ criteria:
     EC3: An opinion piece, editorial or position paper without evaluation
 
 sources: [openalex, semantic_scholar, arxiv, gscholar_pop]   # gscholar_pop imports Publish or Perish exports
+# Google Scholar can also be searched directly: add gscholar_serpapi and set SERPAPI_API_KEY (SerpApi, paid per request).
 year_from: 2015                # optional; either end may be left open
 year_to: 2025
 language: en                   # ISO 639-1; only OpenAlex can filter by it
 max_results_per_query: 500     # per query and source; default 1000
+# max_results_per_source:      # optional: fewer from a source, such as one paid per request
+#   gscholar_serpapi: 200
 
 # Blocks are named lists of synonyms. Terms in a block are OR-ed together.
 # Write phrases plainly: quoting and grouping are generated for each source.

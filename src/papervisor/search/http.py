@@ -23,6 +23,7 @@ BODY_ENCODINGS = ("utf-8", "utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be")
 SECRET_ENV = (
     "OPENALEX_API_KEY",
     "SEMANTIC_SCHOLAR_API_KEY",
+    "SERPAPI_API_KEY",
     "PAPERVISOR_CONTACT_EMAIL",
 )
 

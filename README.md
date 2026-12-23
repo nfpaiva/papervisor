@@ -9,7 +9,7 @@ Every screening decision is yours. An LLM can review your search strategy and ac
 Each step is a command that reads and writes one review folder, so every step can be rerun and audited.
 
 - **Review protocol:** one YAML file describes the search: sources, years, language, blocks of synonyms, queries, seed papers and eligibility criteria.
-- **Searches:** OpenAlex, Semantic Scholar and arXiv are searched directly. Publish or Perish (Google Scholar) exports are imported.
+- **Searches:** OpenAlex, Semantic Scholar and arXiv are searched directly. Google Scholar comes from Publish or Perish exports, or is searched through SerpApi (a paid service with a free tier).
 - **Search review:** an LLM reviews the search strategy as an information specialist would (PRESS). You decide each suggestion.
 - **Seed check:** does the search find the papers you knew to be relevant? If not, which block or filter ruled them out.
 - **Deduplication:** every run merges into one corpus (`corpus.jsonl`), where each work has a stable `record_id`.
@@ -44,7 +44,7 @@ The LLM features call Anthropic's Claude, are paid per use, and need an API key.
 ## Quick start
 
 1. **Write a protocol:** copy [examples/protocol.example.yaml](examples/protocol.example.yaml) and set your sources, blocks and queries. Check it with `papervisor protocol validate --protocol protocol.yaml`.
-2. **Search:** `papervisor search --protocol protocol.yaml --out ~/reviews/my_review`. For Google Scholar, export each query from Publish or Perish as CSV and point the query's `pop_csv` at the file.
+2. **Search:** `papervisor search --protocol protocol.yaml --out ~/reviews/my_review`. For Google Scholar, export each query from Publish or Perish as CSV and point the query's `pop_csv` at the file, or add the `gscholar_serpapi` source and set `SERPAPI_API_KEY`.
 3. **Build the corpus:** `papervisor dedupe --protocol protocol.yaml --out ~/reviews/my_review`.
 4. **Screen in the browser:** `papervisor web --protocol protocol.yaml --out ~/reviews/my_review`, then open http://127.0.0.1:5000/.
 5. **Get full texts and snowball:** `papervisor fulltext` and `papervisor snowball`, then screen the new records.

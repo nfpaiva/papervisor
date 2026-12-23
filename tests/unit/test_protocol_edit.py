@@ -459,3 +459,16 @@ def test_research_question_tags_are_not_part_of_the_search(tmp_path: Path) -> No
     assert not plan.search_changed and plan.summary == ["query 'q1': changed rq"]
     data["queries"]["q1"]["max_results"] = 50
     assert plan_edit(path, {"queries": data["queries"]}).search_changed
+
+
+def test_a_source_cap_is_set_and_is_a_change_of_the_search(tmp_path: Path) -> None:
+    """A cap per source is written to the file, said in words, and versioned."""
+    path = copy_of_example(tmp_path)
+    plan = plan_edit(path, {"max_results_per_source": {"arxiv": 100}})
+    assert plan.search_changed
+    assert "max_results_per_source: not set → arxiv 100" in plan.summary
+    apply_edit(plan, reason="Fewer from arXiv", out_dir=tmp_path, now=NOW)
+    after = load_protocol(path)
+    assert after.max_results_per_source == {"arxiv": 100}
+    untouched = plan_edit(path, {"title": "Another title"})
+    assert untouched.after.max_results_per_source == {"arxiv": 100}
