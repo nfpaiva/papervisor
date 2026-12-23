@@ -27,7 +27,7 @@ from flask import Flask, flash, redirect, render_template, request
 
 from ..dedupe.corpus import CORPUS_JSONL, read_jsonl
 from ..protocol.loader import load_protocol
-from ..protocol.model import GSCHOLAR_POP, SUPPORTED_SOURCES
+from ..protocol.model import GSCHOLAR_POP, PAID_SOURCES, SUPPORTED_SOURCES
 from ..protocol.starter import PROTOCOL_YAML, new_review
 from .app import guard_hosts, make_app
 from .commands import DEFAULT_REVIEWS_DIR, ENV_REVIEWS_DIR
@@ -35,8 +35,11 @@ from .forms import form_token, require_token
 from .store import current_decision
 
 START = "/start"
-# Ticked on the form: the sources searched without a file to import.
-DEFAULT_SOURCES = tuple(s for s in SUPPORTED_SOURCES if s != GSCHOLAR_POP)
+# Ticked on the form: the sources searched without a file to import or a
+# paid plan.
+DEFAULT_SOURCES = tuple(
+    s for s in SUPPORTED_SOURCES if s != GSCHOLAR_POP and s not in PAID_SOURCES
+)
 AppFactory = Callable[..., Flask]
 
 

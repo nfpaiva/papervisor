@@ -35,6 +35,7 @@ TOP_LEVEL_KEYS = frozenset(
         "year_to",
         "language",
         "max_results_per_query",
+        "max_results_per_source",
         "blocks",
         "queries",
         "seeds",
@@ -86,6 +87,9 @@ def parse_protocol(data: Mapping[str, Any], origin: str = "<protocol>") -> Proto
         year_to=_parse_year(data.get("year_to"), "year_to", errors),
         language=_parse_language(data.get("language"), errors),
         max_results_per_query=max_results or DEFAULT_MAX_RESULTS,
+        max_results_per_source=_parse_source_caps(
+            data.get("max_results_per_source"), errors
+        ),
         seeds=_parse_seeds(data.get("seeds"), "seeds", errors),
         validation=_parse_seeds(data.get("validation"), "validation", errors),
         research_questions=_parse_research_questions(
@@ -170,6 +174,30 @@ def _parse_positive_int(
         errors.add(where, f"must be a whole number of at least 1 (got {value!r})")
         return None
     return int(value)
+
+
+def _parse_source_caps(value: Any, errors: ErrorCollector) -> dict[str, int]:
+    """Return the most results to take from each source named, per query."""
+    where = "max_results_per_source"
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        errors.add(where, "must map a source to a number, e.g. gscholar_serpapi: 200")
+        return {}
+    caps: dict[str, int] = {}
+    for source, number in value.items():
+        if source not in SUPPORTED_SOURCES:
+            errors.add(
+                f"{where}.{source}",
+                f"unknown source {source!r}; supported: {list(SUPPORTED_SOURCES)}",
+            )
+            continue
+        cap = _parse_positive_int(number, f"{where}.{source}", errors)
+        if number is None:
+            errors.add(f"{where}.{source}", "must be a whole number of at least 1")
+        elif cap is not None:
+            caps[source] = cap
+    return caps
 
 
 def _parse_year(value: Any, where: str, errors: ErrorCollector) -> Optional[int]:

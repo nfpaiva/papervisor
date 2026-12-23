@@ -13,6 +13,8 @@ Each source has its own boolean syntax:
   itself; there is no language filter.
 - Publish or Perish (Google Scholar): ``AND`` / ``OR`` with quoted phrases,
   pasted by hand; the year range is entered in its own fields.
+- Google Scholar through SerpApi: the same string, sent as ``q``. Years go
+  in ``as_ylo`` / ``as_yhi`` and the language in ``lr`` (``lang_en``).
 
 Constraints a source cannot apply are listed in ``not_applied`` so the run
 record says so instead of silently dropping them.
@@ -27,6 +29,7 @@ from typing import Any, Callable, Iterable, Mapping, Optional, Union
 from .model import (
     ARXIV,
     GSCHOLAR_POP,
+    GSCHOLAR_SERPAPI,
     OPENALEX,
     SEMANTIC_SCHOLAR,
     Composition,
@@ -79,6 +82,7 @@ _DIALECTS = {
     SEMANTIC_SCHOLAR: _Dialect(or_op=" | ", and_op=" + "),
     ARXIV: _Dialect(or_op=" OR ", and_op=" AND ", field_prefix="all:"),
     GSCHOLAR_POP: _Dialect(or_op=" OR ", and_op=" AND "),
+    GSCHOLAR_SERPAPI: _Dialect(or_op=" OR ", and_op=" AND "),
 }
 
 _Filters = tuple[dict[str, str], tuple[str, ...]]
@@ -161,7 +165,7 @@ def _build(protocol: Protocol, composition: Composition, source: str) -> SourceQ
         query=query,
         filters=filters,
         not_applied=not_applied,
-        max_results=protocol.max_results_for(composition.id),
+        max_results=protocol.max_results_for(composition.id, source),
         rq=composition.rq,
     )
 
@@ -244,9 +248,22 @@ def _gscholar_pop_filters(protocol: Protocol) -> _Filters:
     return filters, _language_not_applied(protocol)
 
 
+def _gscholar_serpapi_filters(protocol: Protocol) -> _Filters:
+    """Return SerpApi's Google Scholar parameters for years and language."""
+    filters = {}
+    if protocol.year_from is not None:
+        filters["as_ylo"] = str(protocol.year_from)
+    if protocol.year_to is not None:
+        filters["as_yhi"] = str(protocol.year_to)
+    if protocol.language:
+        filters["lr"] = f"lang_{protocol.language}"
+    return filters, ()
+
+
 _FILTERS: dict[str, Callable[[Protocol], _Filters]] = {
     OPENALEX: _openalex_filters,
     SEMANTIC_SCHOLAR: _semantic_scholar_filters,
     ARXIV: _arxiv_filters,
     GSCHOLAR_POP: _gscholar_pop_filters,
+    GSCHOLAR_SERPAPI: _gscholar_serpapi_filters,
 }

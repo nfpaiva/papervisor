@@ -1,0 +1,123 @@
+[
+ {
+  "search_metadata": {
+   "status": "Success"
+  },
+  "search_information": {
+   "total_results": 45,
+   "query_displayed": "q"
+  },
+  "organic_results": [
+   {
+    "position": 1,
+    "title": "Paper 1 on call centers",
+    "result_id": "RID01",
+    "link": "https://example.org/paper1",
+    "snippet": "… excerpt 1 about machine learning in a call center …",
+    "publication_info": {
+     "summary": "PJ DiMaggio, WW Powell - American sociological review, 2019 - JSTOR"
+    },
+    "inline_links": {
+     "cited_by": {
+      "total": 10,
+      "cites_id": "1001"
+     }
+    },
+    "resources": [
+     {
+      "title": "example.org",
+      "file_format": "HTML",
+      "link": "https://example.org/1.html"
+     },
+     {
+      "title": "example.org",
+      "file_format": "PDF",
+      "link": "https://example.org/1.pdf"
+     }
+    ]
+   },
+   {
+    "position": 2,
+    "title": "Paper 2 on call centers",
+    "result_id": "RID02",
+    "link": "https://example.org/paper2",
+    "snippet": "… excerpt 2 about machine learning in a call center …",
+    "publication_info": {
+     "summary": "ZH Zhou - 2021 - books.google.com"
+    },
+    "inline_links": {
+     "cited_by": {
+      "total": 20,
+      "cites_id": "1002"
+     }
+    },
+    "type": "Book"
+   },
+   {
+    "position": 3,
+    "title": "Paper 3 on call centers",
+    "result_id": "RID03",
+    "link": "https://example.org/paper3",
+    "snippet": "… excerpt 3 about machine learning in a call center …",
+    "publication_info": {
+     "summary": "A Silva, B Costa, C Dias… - arXiv preprint arXiv:2001.01234, 2020 - arxiv.org"
+    },
+    "inline_links": {
+     "cited_by": {
+      "total": 30,
+      "cites_id": "1003"
+     }
+    }
+   }
+  ],
+  "pagination": {
+   "current": 1,
+   "next": "https://scholar.google.com/scholar?start=20"
+  }
+ },
+ {
+  "search_metadata": {
+   "status": "Success"
+  },
+  "search_information": {
+   "total_results": 45
+  },
+  "organic_results": [
+   {
+    "position": 4,
+    "title": "Paper 4 on call centers",
+    "result_id": "RID04",
+    "link": "https://example.org/paper4",
+    "snippet": "… excerpt 4 about machine learning in a call center …",
+    "publication_info": {
+     "summary": "M Lee - Proceedings of the 2018 Conference on …, 2018 - dl.acm.org"
+    },
+    "inline_links": {
+     "cited_by": {
+      "total": 40,
+      "cites_id": "1004"
+     }
+    }
+   },
+   {
+    "position": 5,
+    "title": "Paper 5 on call centers",
+    "result_id": "RID05",
+    "link": "https://example.org/paper5",
+    "snippet": "… excerpt 5 about machine learning in a call center …",
+    "publication_info": {
+     "summary": "K Ito - example.org"
+    },
+    "inline_links": {
+     "cited_by": {
+      "total": 50,
+      "cites_id": "1005"
+     }
+    }
+   }
+  ],
+  "pagination": {
+   "current": 2
+  }
+ }
+]

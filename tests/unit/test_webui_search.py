@@ -16,6 +16,7 @@ from papervisor.seedcheck.lookup import Found as LookedUp
 from papervisor.webui import ReviewStore, create_app
 from papervisor.webui.jobs import JOB_JSON, JobRunner, JobRunning
 from papervisor.webui.search_routes import keys_set
+from papervisor.webui.start import DEFAULT_SOURCES
 
 from .test_search_status import TITLES, FakeSource, paper, search, write_protocol
 
@@ -374,3 +375,11 @@ def test_a_search_note_shows_on_its_line() -> None:
     note = "1 row outside the protocol's years 2015-2025 left out"
     _finish_line(line, {"status": "ok", "records": 17, "note": note})
     assert line.text == f"done (17 records; {note})"
+
+
+def test_a_paid_source_is_left_unticked(tmp_path: Path) -> None:
+    """Running the searches does not spend a paid plan unless it is ticked."""
+    assert "gscholar_serpapi" not in DEFAULT_SOURCES
+    html = Review(tmp_path, sources=["openalex", "gscholar_serpapi"]).page()
+    assert 'name="source" value="openalex" checked>' in html
+    assert 'value="gscholar_serpapi" > gscholar_serpapi (paid, per request)' in html

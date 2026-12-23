@@ -35,7 +35,14 @@ from .writer import ProtocolFile, ProtocolFileError, sha256_text
 
 EDITABLE_KEYS = frozenset(TOP_LEVEL_KEYS - {"id", "version"})
 _LAST_NUMBER = re.compile(r"(\d+)(?!.*\d)")
-_FILTERS = ("sources", "year_from", "year_to", "language", "max_results_per_query")
+_FILTERS = (
+    "sources",
+    "year_from",
+    "year_to",
+    "language",
+    "max_results_per_query",
+    "max_results_per_source",
+)
 
 
 class EditError(ValueError):
@@ -338,6 +345,8 @@ def _shown(value: Any) -> str:
     """A filter's value for a summary line."""
     if isinstance(value, tuple):
         return ", ".join(value)
+    if isinstance(value, Mapping):
+        return ", ".join(f"{k} {v}" for k, v in value.items()) or "not set"
     return "not set" if value is None else str(value)
 
 

@@ -5,6 +5,7 @@ from typing import Callable, Dict
 from .arxiv import ArxivConnector
 from .base import Connector, MissingImportError, Page, SearchContext
 from .gscholar_pop import PublishOrPerishConnector
+from .gscholar_serpapi import SerpApiScholarConnector
 from .http import PoliteClient, SearchError
 from .openalex import OpenAlexConnector
 from .records import Record
@@ -16,6 +17,7 @@ CONNECTORS: Dict[str, Callable[[], Connector]] = {
     "semantic_scholar": SemanticScholarConnector,
     "arxiv": ArxivConnector,
     "gscholar_pop": PublishOrPerishConnector,
+    "gscholar_serpapi": SerpApiScholarConnector,
 }
 
 
@@ -38,6 +40,7 @@ __all__ = [
     "SearchContext",
     "SearchError",
     "SemanticScholarConnector",
+    "SerpApiScholarConnector",
     "default_connector",
     "run_search",
 ]

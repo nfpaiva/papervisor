@@ -147,7 +147,7 @@ A **query** lists the blocks it combines, and a paper must match **every** block
 | `max_results` | The most results to take per source, instead of `max_results_per_query` |
 | `pop_csv` | For Google Scholar: the Publish or Perish export of this query (see below) |
 
-The settings at the top apply to every query: `sources`, the years (`year_from`, `year_to`; either can be left out) and `language`. Only OpenAlex can filter by language.
+The settings at the top apply to every query: `sources`, the years (`year_from`, `year_to`; either can be left out) and `language`. `max_results_per_source` takes fewer results from one source than from the others, whatever the query's own limit (`max_results_per_source: {gscholar_serpapi: 200}`). Only OpenAlex can filter by language.
 
 ### See the exact query each source receives
 
@@ -162,13 +162,13 @@ For `q1`, papervisor writes:
 | OpenAlex (searches titles and abstracts) | `("call center" OR "contact center" OR "customer service center") AND ("machine learning" OR "artificial intelligence" OR "reinforcement learning" OR optimization) AND ("real-time decision" OR routing OR "workforce management" OR scheduling)` |
 | Semantic Scholar | `("call center" \| "contact center" \| "customer service center") + ("machine learning" \| ...) + ("real-time decision" \| ...)` |
 | arXiv | `((all:"call center" OR all:"contact center" OR ...) AND (...) AND (...)) AND submittedDate:[201501010000 TO 202512312359]` |
-| Google Scholar (`gscholar_pop`) | the same string as OpenAlex, to paste into Publish or Perish |
+| Google Scholar (`gscholar_pop`, `gscholar_serpapi`) | the same string as OpenAlex, to paste into Publish or Perish or sent to SerpApi |
 
 The years and language go in each source's own filters, and the output says when a source cannot apply one ("not applied: language"). Run this command after every change to the protocol, before searching. `papervisor protocol validate` checks the file and lists every problem with its location, such as a query that names a block that does not exist.
 
 ### Google Scholar, through Publish or Perish
 
-Google Scholar has no API, so papervisor cannot search it. Instead:
+Google Scholar has no API and refuses automated requests, so papervisor cannot search it directly. Instead:
 
 1. Copy the `gscholar_pop` query that `papervisor protocol queries --protocol examples/protocol.example.yaml --source gscholar_pop` prints.
 2. In [Publish or Perish](https://harzing.com/resources/publish-or-perish), run it as a Google Scholar search, with the same years and maximum number of results.
@@ -178,6 +178,19 @@ Google Scholar has no API, so papervisor cannot search it. Instead:
 The other sources apply the protocol's years themselves. An export holds whatever years were entered in Publish or Perish, so `papervisor search` leaves out the rows dated outside `year_from`-`year_to`, and says how many. A row without a year is kept.
 
 A query without an export is reported as `missing_import`, and the other sources are searched anyway.
+
+### Google Scholar, through SerpApi
+
+[SerpApi](https://serpapi.com) is a paid service, with a free tier, that returns Google Scholar's results. With it, papervisor searches Google Scholar itself and no export is needed:
+
+1. Create a SerpApi account and set its key in the shell that runs papervisor: `export SERPAPI_API_KEY=...`.
+2. Put `gscholar_serpapi` in the protocol's `sources`, in place of `gscholar_pop` or next to it.
+3. Run `papervisor search` as for the other sources.
+
+- **Cost:** SerpApi counts one search per request, and a request returns at most 20 results. A query of 200 results costs 10 searches of the plan's monthly quota, one of 1,000 costs 50. To spend less, cap this source alone with `max_results_per_source: {gscholar_serpapi: 200}` (10 searches per query), which leaves the other sources' limit as it is; `papervisor search --dry-run` lists the searches and their `max` before anything is sent.
+- **When the plan is used up:** SerpApi answers HTTP 429, for the month or for the hour. The query fails, keeps the records it has, and says so.
+- **What Scholar gives:** the years and language are applied, but a record has no DOI, an excerpt in place of its abstract, and abbreviated author names. `dedupe` matches such records to the other sources' by title and year.
+- **In the browser:** the search page leaves `gscholar_serpapi` unticked, so a run spends the plan only when you tick it.
 
 ### Raw queries: when blocks are not enough
 
@@ -421,7 +434,7 @@ Every decision, from the browser or from a file, keeps its stage, criterion, rea
 ## Your own review
 
 1. Copy [examples/protocol.example.yaml](../examples/protocol.example.yaml) and write your own sources, synonym blocks and queries. `papervisor protocol queries --protocol your.yaml` shows the exact query each source receives.
-2. For Google Scholar, run each query in Publish or Perish, export it as CSV, and point the query's `pop_csv` at the file.
+2. For Google Scholar, run each query in Publish or Perish, export it as CSV, and point the query's `pop_csv` at the file; or use the `gscholar_serpapi` source with a SerpApi key.
 3. Run `search` and `dedupe` into a new review folder, then `web`, as above.
 
 **A project of the older web UI** (under `data/literature_reviews/`): convert it once with `papervisor migrate`. Your old decisions and PDFs come with it. See [Migrating a project of the older web UI](migrating.md#migrating-a-project-of-the-older-web-ui).

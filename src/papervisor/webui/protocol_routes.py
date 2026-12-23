@@ -50,6 +50,7 @@ SECTIONS = {
     "year_to": "filters",
     "language": "filters",
     "max_results_per_query": "filters",
+    "max_results_per_source": "filters",
     "blocks": "blocks",
     "queries": "queries",
     "seeds": "seeds",

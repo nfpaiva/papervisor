@@ -46,13 +46,13 @@
   <input type="hidden" name="csrf_token" value="{{ token }}">
   <div class="row">
     {% for source in protocol.sources %}
-      <label><input type="checkbox" name="source" value="{{ source }}" checked> {{ source }}</label>
+      <label><input type="checkbox" name="source" value="{{ source }}" {{ "checked" if source not in paid }}> {{ source }}{{ " (paid, per request)" if source in paid }}</label>
     {% endfor %}
   </div>
   <div class="row">
     <button type="submit" class="include" {{ "disabled" if job and job.running }}>Run searches, then merge and check the seeds</button>
   </div>
-  <p class="muted">Runs every query on the sources ticked into a new <code>runs/</code> folder, then merges every run into the corpus (records and decisions already there are kept) and checks the known papers. Searching is free; it uses the sources' usage limits.</p>
+  <p class="muted">Runs every query on the sources ticked into a new <code>runs/</code> folder, then merges every run into the corpus (records and decisions already there are kept) and checks the known papers. Searching is free and uses the sources' usage limits, except on a source marked paid: tick it to spend its plan's searches (<code>gscholar_serpapi</code>: one for every 20 results of each query).</p>
   <p class="muted">Keys in the server's environment:
     {% for name, is_set in keys.items() %}<code>{{ name }}</code> {% if is_set %}<span class="include">set</span>{% else %}<span class="borderline">not set</span>{% endif %}{{ " · " if not loop.last }}{% endfor %}.
     They are read from the environment only and never shown.</p>

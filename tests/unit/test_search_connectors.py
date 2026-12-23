@@ -18,7 +18,9 @@ from papervisor.search import (
     SearchContext,
     SearchError,
     SemanticScholarConnector,
+    SerpApiScholarConnector,
 )
+from papervisor.search.gscholar_serpapi import parse_summary
 from papervisor.search.openalex import abstract_from_index
 from papervisor.search.runner import run_search
 from papervisor.search.semantic_scholar import paper_to_record
@@ -449,3 +451,140 @@ def test_a_run_keeps_the_unreadable_page_and_its_request(tmp_path: Path) -> None
     assert outcome["pages"] == 1 and outcome["records"] == 3
     assert [r["cursor"] for r in outcome["requests"]] == ["*", "NEXT"]
     assert "s3cr3t-key" not in run_json and "me@x.org" not in run_json
+
+
+# --- Google Scholar through SerpApi -------------------------------------------
+
+SERPAPI_ENV = {"SERPAPI_API_KEY": "s3rp-key"}
+
+
+def serpapi_pages() -> List[Dict[str, Any]]:
+    """Two pages shaped as SerpApi documents its Google Scholar answers."""
+    pages: List[Dict[str, Any]] = json.loads(
+        (FIXTURES / "serpapi_scholar_pages.json").read_text(encoding="utf-8")
+    )
+    return pages
+
+
+def test_serpapi_pages_by_twenty_and_hides_the_key() -> None:
+    """Pages are asked for 20 at a time; the key is sent but not recorded."""
+    client, session = client_for(serpapi_pages())
+    query = source_query(
+        "gscholar_serpapi", year_from=2015, year_to=2025, language="en"
+    )
+    connector = SerpApiScholarConnector(client)
+    pages = list(connector.search(query, context(SERPAPI_ENV)))
+    assert [len(p.records) for p in pages] == [3, 2]
+    first, second = session.calls
+    assert first["url"] == "https://serpapi.com/search"
+    assert first["params"] == {
+        "engine": "google_scholar",
+        "q": '("call center" OR "contact center") AND "machine learning"',
+        "as_ylo": "2015",
+        "as_yhi": "2025",
+        "lr": "lang_en",
+        "hl": "en",
+        "num": 20,
+        "start": 0,
+        "api_key": "s3rp-key",
+    }
+    assert second["params"]["start"] == 20
+    assert pages[0].total_available == 45
+    assert query.not_applied == ()
+    assert all("api_key" not in page.request for page in pages)
+    assert pages[1].request["start"] == 20
+
+
+def test_serpapi_stops_at_max_results() -> None:
+    """No further page (no further paid search) once max_results is reached."""
+    client, session = client_for(serpapi_pages())
+    query = source_query("gscholar_serpapi", max_results=3)
+    list(SerpApiScholarConnector(client).search(query, context(SERPAPI_ENV)))
+    assert len(session.calls) == 1
+
+
+def test_serpapi_record_mapping() -> None:
+    """Scholar's line under the title gives authors, venue and year."""
+    client, _ = client_for(serpapi_pages())
+    query = source_query("gscholar_serpapi")
+    pages = list(SerpApiScholarConnector(client).search(query, context(SERPAPI_ENV)))
+    article, book, preprint = pages[0].records
+    assert article.authors == ["PJ DiMaggio", "WW Powell"]
+    assert article.venue == "American sociological review" and article.year == 2019
+    assert article.oa_pdf_url == "https://example.org/1.pdf"
+    assert article.cited_by_count == 10 and article.doi is None
+    assert article.source_ids == {"gscholar": "RID01"}
+    assert article.abstract and "excerpt 1" in article.abstract
+    assert (book.venue, book.year, book.oa_pdf_url) == (None, 2021, None)
+    assert preprint.authors == ["A Silva", "B Costa", "C Dias"]
+    assert preprint.is_preprint and not article.is_preprint
+    assert preprint.venue == "arXiv preprint arXiv:2001.01234"
+
+
+@pytest.mark.parametrize(
+    "summary, expected",
+    [
+        (
+            "M Lee - Proceedings of the 2018 Conference on …, 2018 - dl.acm.org",
+            (["M Lee"], "Proceedings of the 2018 Conference on", 2018, "dl.acm.org"),
+        ),
+        ("K Ito - example.org", (["K Ito"], None, None, "example.org")),
+        ("K Ito - 2020", (["K Ito"], None, 2020, None)),
+        ("K Ito - Some journal - host", (["K Ito"], "Some journal", None, "host")),
+        (None, ([], None, None, None)),
+    ],
+)
+def test_serpapi_summary_line(summary: Optional[str], expected: Any) -> None:
+    """The year is the last one before the host; a cut venue loses its dots."""
+    assert parse_summary(summary) == expected
+
+
+def test_serpapi_without_a_key_sends_nothing() -> None:
+    """The source cannot be used without a key: say which variable to set."""
+    client, session = client_for([])
+    query = source_query("gscholar_serpapi")
+    with pytest.raises(SearchError, match="SERPAPI_API_KEY"):
+        list(SerpApiScholarConnector(client).search(query, context()))
+    assert session.calls == []
+
+
+def test_serpapi_no_results_is_an_empty_page() -> None:
+    """SerpApi reports a search that found nothing as an error: it is not one."""
+    body = {"error": "Google hasn't returned any results for this query."}
+    client, _ = client_for([body])
+    query = source_query("gscholar_serpapi")
+    pages = list(SerpApiScholarConnector(client).search(query, context(SERPAPI_ENV)))
+    assert [p.records for p in pages] == [[]]
+
+
+def test_serpapi_error_is_a_search_error_without_the_key() -> None:
+    """Any other error in the body fails the query and keeps the response."""
+    client, _ = client_for([{"error": "Your account is not active."}])
+    query = source_query("gscholar_serpapi")
+    with pytest.raises(SearchError, match="SerpApi: Your account") as raised:
+        list(SerpApiScholarConnector(client).search(query, context(SERPAPI_ENV)))
+    assert raised.value.raw is not None
+    assert "api_key" not in raised.value.request
+
+
+def test_serpapi_used_up_plan_is_explained() -> None:
+    """HTTP 429 means the month's or the hour's searches are gone."""
+
+    class Refused(FakeResponse):
+        def __init__(self, body: Any) -> None:
+            super().__init__(body)
+            self.status_code = 429
+
+    class RefusingSession(FakeSession):
+        def get(self, url: str, **kwargs: Any) -> FakeResponse:
+            self.calls.append({"url": url, **kwargs})
+            return Refused({"error": "Your account has run out of searches."})
+
+    session = RefusingSession([])
+    client = PoliteClient(
+        min_interval=0, session=session, sleep=lambda s: None, max_retries=1
+    )
+    query = source_query("gscholar_serpapi")
+    with pytest.raises(SearchError, match="HTTP 429.*used up") as raised:
+        list(SerpApiScholarConnector(client).search(query, context(SERPAPI_ENV)))
+    assert len(session.calls) == 2 and "s3rp-key" not in str(raised.value)

@@ -14,7 +14,7 @@ papervisor protocol validate --protocol path/to/protocol.yaml
 papervisor protocol queries --protocol path/to/protocol.yaml
 ```
 
-Terms in a block are OR-ed and the blocks of a query are AND-ed, written in each source's own syntax (OpenAlex, Semantic Scholar, arXiv, Publish or Perish). Constraints a source cannot apply, such as language on Semantic Scholar and arXiv, are listed as "not applied". Existing `search_queries.yaml` files are accepted too, with their query strings kept as-is.
+Terms in a block are OR-ed and the blocks of a query are AND-ed, written in each source's own syntax (OpenAlex, Semantic Scholar, arXiv, Google Scholar). Constraints a source cannot apply, such as language on Semantic Scholar and arXiv, are listed as "not applied". Existing `search_queries.yaml` files are accepted too, with their query strings kept as-is.
 
 ## Changing a protocol
 
@@ -108,8 +108,9 @@ Warning: most records of these searches do not contain the query's terms in the 
 | Semantic Scholar | `SEMANTIC_SCHOLAR_API_KEY` (optional) | Bulk search, up to 1,000 per request. Without a key requests are often throttled (HTTP 429) and retried. |
 | arXiv | none | One request every 3 seconds, as arXiv asks. |
 | Publish or Perish (`gscholar_pop`) | none | Google Scholar has no API: export each query from Publish or Perish to CSV and point the query's `pop_csv` at it (relative to the protocol file). Queries without an export are reported as `missing_import`. Rows dated outside `year_from`-`year_to` are left out and counted; rows without a year are kept. |
+| Google Scholar through SerpApi (`gscholar_serpapi`) | `SERPAPI_API_KEY` (required; [SerpApi](https://serpapi.com) is a paid service with a free tier) | Each request returns at most 20 results and counts as one search of the plan, so a query costs `max_results` / 20 searches (50 for 1,000 results); cap this source alone with `max_results_per_source: {gscholar_serpapi: 200}` to spend less. Years and language are applied. Scholar gives no DOI, an excerpt in place of the abstract and abbreviated author names. HTTP 429 means the month's or the hour's searches are used up: the query fails and keeps what it has. |
 
-API keys are read from the environment only and are never written to `run.json`. `PAPERVISOR_CONTACT_EMAIL`, if set, is sent to OpenAlex as `mailto` and is not recorded either. See [.env.example](../.env.example).
+API keys are read from the environment only and are never written to `run.json`. `gscholar_pop` and `gscholar_serpapi` are two ways to the same Google Scholar results: a protocol usually names one of them. `PAPERVISOR_CONTACT_EMAIL`, if set, is sent to OpenAlex as `mailto` and is not recorded either. See [.env.example](../.env.example).
 
 To see what each query returned, per source and after merging:
 
